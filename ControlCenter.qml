@@ -229,6 +229,7 @@ Panel {
         bitwarden: true
       },
       keyboardShortcuts: true,
+      pauseOtherPlayers: true,
       weatherLocation: "",
       obsidianInbox: "~/gdrive/notes/inbox.md",
       haEntities: "",
@@ -283,6 +284,7 @@ Panel {
       sections: secs,
       tiles: tiles,
       keyboardShortcuts: raw.keyboardShortcuts !== undefined ? !!raw.keyboardShortcuts : true,
+      pauseOtherPlayers: raw.pauseOtherPlayers !== undefined ? !!raw.pauseOtherPlayers : true,
       weatherLocation: typeof raw.weatherLocation === "string" ? raw.weatherLocation : "",
       obsidianInbox: typeof raw.obsidianInbox === "string" && raw.obsidianInbox.trim() !== "" ? raw.obsidianInbox : def.obsidianInbox,
       haEntities: typeof raw.haEntities === "string" ? raw.haEntities : "",
@@ -311,6 +313,7 @@ Panel {
 
   readonly property var layoutOrder: layoutConfig && Array.isArray(layoutConfig.order) ? layoutConfig.order : defaultSectionOrder
   readonly property bool keyboardShortcutsEnabled: layoutConfig ? layoutConfig.keyboardShortcuts !== false : true
+  readonly property bool pauseOtherPlayersEnabled: layoutConfig ? layoutConfig.pauseOtherPlayers !== false : true
   property bool customizeResetArmed: false
 
   Timer {
@@ -2179,6 +2182,72 @@ Panel {
   readonly property bool hasMedia: mprisPlayers.length > 0
   function singleLineText(s) {
     return String(s || "").replace(/\s+/g, " ").trim()
+  }
+
+  // --- Exclusive playback: pause other players when one starts playing ---
+  function isMprisProxyPlayer(p) {
+    if (!p) return false
+    var dbus = String(p.dbusName || "").toLowerCase()
+    var desktop = String(p.desktopEntry || "").toLowerCase()
+    return dbus.indexOf("playerctld") !== -1 || desktop === "playerctld"
+  }
+
+  function mprisPlayerKey(p) {
+    if (!p) return ""
+    return String(p.dbusName || p.uniqueId || p.desktopEntry || p.identity || "")
+  }
+
+  readonly property var mprisPlayingKeyList: {
+    var raw = Mpris.players ? Mpris.players.values : []
+    var list = []
+    for (var i = 0; i < raw.length; i++) {
+      var p = raw[i]
+      if (p && p.isPlaying && !isMprisProxyPlayer(p)) {
+        var key = mprisPlayerKey(p)
+        if (key !== "" && list.indexOf(key) === -1) list.push(key)
+      }
+    }
+    return list
+  }
+  property var _lastMprisPlayingKeys: null
+  property bool _mprisExclusiveArmed: false
+
+  // Let Mpris populate on startup before watching for new playbacks, so players
+  // already running when the shell starts are not paused.
+  Timer {
+    interval: 1500
+    running: true
+    repeat: false
+    onTriggered: {
+      root._lastMprisPlayingKeys = root.mprisPlayingKeyList.slice()
+      root._mprisExclusiveArmed = true
+    }
+  }
+
+  onMprisPlayingKeyListChanged: {
+    if (!root._mprisExclusiveArmed) return
+    var current = mprisPlayingKeyList
+    var prev = root._lastMprisPlayingKeys || []
+    root._lastMprisPlayingKeys = current.slice()
+    if (!root.pauseOtherPlayersEnabled) return
+
+    var started = []
+    for (var i = 0; i < current.length; i++) {
+      if (prev.indexOf(current[i]) === -1) started.push(current[i])
+    }
+    if (started.length === 0) return
+
+    // If more than one player starts in the same snapshot, the last one wins.
+    var winnerKey = started[started.length - 1]
+    var raw = Mpris.players ? Mpris.players.values : []
+    for (var j = 0; j < raw.length; j++) {
+      var p = raw[j]
+      if (!p || !p.isPlaying || isMprisProxyPlayer(p)) continue
+      if (mprisPlayerKey(p) === winnerKey) continue
+      if (p.canPause) p.pause()
+      else if (p.canTogglePlaying) p.togglePlaying()
+      else if (p.canControl) p.isPlaying = false
+    }
   }
 
   // =========================================================================

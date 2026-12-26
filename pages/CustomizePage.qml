@@ -659,6 +659,13 @@ Flickable {
           checked: root.keyboardShortcutsEnabled
           onToggled: root.setLayoutPref("keyboardShortcuts", !root.keyboardShortcutsEnabled)
         }
+
+        PrefSwitchRow {
+          title: root.tr("custom.pauseOthers")
+          subtitle: root.tr("custom.pauseOthersSub")
+          checked: root.pauseOtherPlayersEnabled
+          onToggled: root.setLayoutPref("pauseOtherPlayers", !root.pauseOtherPlayersEnabled)
+        }
       }
     }
 

@@ -11,3 +11,4 @@
 - **Quick Note**: Text appended to the Obsidian inbox markdown file (`obsidianInbox` pref, default `~/gdrive/notes/inbox.md`).
 - **Focus profile**: Named combination of DND, Night Light and Stay Awake states.
 - **Widget prefs**: Non-secret preferences (`weatherLocation`, `obsidianInbox`, `haEntities`, timer minutes) stored inside the layout config.
+- **Exclusive playback**: Optional behavior (`pauseOtherPlayers` pref) that pauses other playing MPRIS players when a new one starts playing. Watched inside the plugin root so it works with the panel closed; proxy players such as `playerctld` are ignored.

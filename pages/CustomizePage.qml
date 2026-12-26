@@ -23,6 +23,20 @@ Flickable {
     if (key === "display") return { icon: "󰃟", title: root.tr("custom.secDisplay"), sub: root.tr("custom.secDisplaySub") }
     if (key === "sound") return { icon: "󰕾", title: root.tr("custom.secSound"), sub: root.tr("custom.secSoundSub") }
     if (key === "media") return { icon: "󰎈", title: root.tr("custom.secMedia"), sub: root.tr("custom.secMediaSub") }
+    if (key === "weather") return { icon: String.fromCodePoint(0xF0599), title: root.tr("custom.secWeather"), sub: root.tr("custom.secWeatherSub") }
+    if (key === "calendar") return { icon: String.fromCodePoint(0xF00ED), title: root.tr("custom.secCalendar"), sub: root.tr("custom.secCalendarSub") }
+    if (key === "focus") return { icon: String.fromCodePoint(0xF13AB), title: root.tr("custom.secFocus"), sub: root.tr("custom.secFocusSub") }
+    if (key === "miniwidgets") return { icon: String.fromCodePoint(0xF082E), title: root.tr("custom.secMini"), sub: root.tr("custom.secMiniSub") }
+    if (key === "devices") return { icon: String.fromCodePoint(0xF02CB), title: root.tr("custom.secDevices"), sub: root.tr("custom.secDevicesSub") }
+    if (key === "battery") return { icon: String.fromCodePoint(0xF0082), title: root.tr("custom.secBattery"), sub: root.tr("custom.secBatterySub") }
+    if (key === "timer") return { icon: String.fromCodePoint(0xF13AB), title: root.tr("custom.secTimer"), sub: root.tr("custom.secTimerSub") }
+    if (key === "obsidian") return { icon: String.fromCodePoint(0xF082E), title: root.tr("custom.secObsidian"), sub: root.tr("custom.secObsidianSub") }
+    if (key === "todoist") return { icon: String.fromCodePoint(0xF05C7), title: root.tr("custom.secTodoist"), sub: root.tr("custom.secTodoistSub") }
+    if (key === "updates") return { icon: String.fromCodePoint(0xF06B0), title: root.tr("custom.secUpdates"), sub: root.tr("custom.secUpdatesSub") }
+    if (key === "docker") return { icon: String.fromCodePoint(0xF0868), title: root.tr("custom.secDocker"), sub: root.tr("custom.secDockerSub") }
+    if (key === "homeassistant") return { icon: String.fromCodePoint(0xF07D0), title: root.tr("custom.secHa"), sub: root.tr("custom.secHaSub") }
+    if (key === "tailscale") return { icon: String.fromCodePoint(0xF015F), title: root.tr("custom.secTailscale"), sub: root.tr("custom.secTailscaleSub") }
+    if (key === "clipboard") return { icon: String.fromCodePoint(0xF0147), title: root.tr("custom.secClipboard"), sub: root.tr("custom.secClipboardSub") }
     return { icon: "󰀻", title: root.tr("custom.secActions"), sub: root.tr("custom.secActionsSub") }
   }
 
@@ -574,36 +588,43 @@ Flickable {
 
           Row {
             width: parent.width
-            spacing: Style.space(5)
-            readonly property real w4: Math.floor((width - spacing * 3) / 4)
+            spacing: Style.space(4)
+            readonly property real w5: Math.floor((width - spacing * 4) / 5)
 
             TileChip {
-              width: parent.w4
+              width: parent.w5
               iconText: "󰄀"
               label: "Shot"
               checked: root.tileVisible("screenshot")
               onToggled: root.setTileVisible("screenshot", !root.tileVisible("screenshot"))
             }
             TileChip {
-              width: parent.w4
+              width: parent.w5
               iconText: "󰕧"
               label: root.tr("action.record")
               checked: root.tileVisible("record")
               onToggled: root.setTileVisible("record", !root.tileVisible("record"))
             }
             TileChip {
-              width: parent.w4
+              width: parent.w5
               iconText: "󰸌"
               label: root.tr("action.style")
               checked: root.tileVisible("style")
               onToggled: root.setTileVisible("style", !root.tileVisible("style"))
             }
             TileChip {
-              width: parent.w4
+              width: parent.w5
               iconText: "󰌾"
               label: root.tr("action.lock")
               checked: root.tileVisible("lock")
               onToggled: root.setTileVisible("lock", !root.tileVisible("lock"))
+            }
+            TileChip {
+              width: parent.w5
+              iconText: String.fromCodePoint(0xF0498)
+              label: "Bitwarden"
+              checked: root.tileVisible("bitwarden")
+              onToggled: root.setTileVisible("bitwarden", !root.tileVisible("bitwarden"))
             }
           }
         }
@@ -637,6 +658,103 @@ Flickable {
           subtitle: root.tr("custom.keyNavSub")
           checked: root.keyboardShortcutsEnabled
           onToggled: root.setLayoutPref("keyboardShortcuts", !root.keyboardShortcutsEnabled)
+        }
+      }
+    }
+
+    // --- 4. Widget preferences ---
+    BentoCard {
+      theme: page.theme
+      width: parent.width
+      implicitHeight: widgetsPrefCol.implicitHeight + Style.space(20)
+      padding: Style.space(10)
+
+      Column {
+        id: widgetsPrefCol
+        width: parent.width
+        spacing: Style.space(9)
+
+        Text {
+          textFormat: Text.PlainText
+          text: root.tr("custom.widgetPrefs")
+          color: theme.dimFg
+          font.family: theme.uiFontFamily
+          font.pixelSize: Style.font.caption
+          font.weight: Font.Bold
+          font.letterSpacing: 0.8
+        }
+
+        component PrefTextField: Column {
+          id: prefField
+          required property string title
+          required property string subtitle
+          required property string value
+          signal committed(string value)
+
+          width: parent ? parent.width : Style.space(336)
+          spacing: Style.space(3)
+
+          Text {
+            textFormat: Text.PlainText
+            text: prefField.title
+            color: page.theme.fg
+            font.family: page.theme.uiFontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.weight: Font.Medium
+          }
+
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: prefField.subtitle
+            color: page.theme.dimFg
+            font.family: page.theme.uiFontFamily
+            font.pixelSize: Style.font.caption - 1
+            elide: Text.ElideRight
+          }
+
+          TextField {
+            id: prefInput
+            width: parent.width
+            height: Style.space(30)
+            text: prefField.value
+            color: page.theme.fg
+            placeholderTextColor: page.theme.subtleFg
+            font.family: page.theme.uiFontFamily
+            font.pixelSize: Style.font.bodySmall
+            verticalAlignment: TextInput.AlignVCenter
+            selectByMouse: true
+            background: Rectangle {
+              color: Qt.rgba(0, 0, 0, 0.25)
+              radius: Math.min(page.theme.radius, Style.space(4))
+              border.width: 1
+              border.color: prefInput.activeFocus ? page.theme.accent : page.theme.cardBorder
+            }
+            onEditingFinished: prefField.committed(text)
+          }
+        }
+
+        PrefTextField {
+          title: root.tr("custom.weatherLocation")
+          subtitle: root.tr("custom.weatherLocationSub")
+          value: root.layoutConfig && root.layoutConfig.weatherLocation ? String(root.layoutConfig.weatherLocation) : ""
+          onCommitted: function(value) { root.setLayoutPref("weatherLocation", value) }
+        }
+
+        PrefTextField {
+          title: root.tr("custom.obsidianInbox")
+          subtitle: root.tr("custom.obsidianInboxSub")
+          value: root.layoutConfig && root.layoutConfig.obsidianInbox ? String(root.layoutConfig.obsidianInbox) : "~/gdrive/notes/inbox.md"
+          onCommitted: function(value) {
+            if (value.trim() !== "") root.setLayoutPref("obsidianInbox", value.trim())
+          }
+        }
+
+        PrefTextField {
+          title: root.tr("custom.haEntities")
+          subtitle: root.tr("custom.haEntitiesSub")
+          value: root.layoutConfig && root.layoutConfig.haEntities ? String(root.layoutConfig.haEntities) : ""
+          onCommitted: function(value) { root.setLayoutPref("haEntities", value.trim()) }
         }
       }
     }

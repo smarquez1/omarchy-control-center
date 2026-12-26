@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "trikoo.control-center",
   "name": "Omarchy Control Center",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": "Trikooo",
   "license": "MIT",
-  "description": "Customizable Control Center widget for Omarchy with system telemetry, display/HDR settings, audio/USB DSP controls, Wi-Fi inspector, Bluetooth, and LocalSend.",
+  "description": "Customizable Control Center for Omarchy: system telemetry, media, audio/display controls, weather, calendar, focus modes, all-device batteries, headset control, Pomodoro, Obsidian quick note, Todoist, updates, Docker, Home Assistant, Tailscale/Taildrop, clipboard history and Wave 3 mute sync.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Omarchy Control Center",
-    "description": "Control Center with live system graphs, display and HDR controls, audio and USB DSP, Wi-Fi details, Bluetooth, LocalSend, and customizable layout.",
+    "description": "Control Center with live system graphs, media, weather, calendar, focus, devices/batteries, Pomodoro, Obsidian quick note, Todoist, updates, Docker, Home Assistant, Tailscale/Taildrop, clipboard and customizable layout.",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right",

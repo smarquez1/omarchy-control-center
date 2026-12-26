@@ -187,19 +187,33 @@ Panel {
   // PERSISTENT CONTROL CENTER LAYOUT & PREFERENCES (~/.config/omarchy/control-center.json)
   // =========================================================================
   readonly property string layoutConfigPath: homeDir + "/.config/omarchy/control-center.json"
-  readonly property var defaultSectionOrder: ["bento", "system", "display", "sound", "media", "actions"]
+  readonly property var defaultSectionOrder: ["bento", "system", "display", "sound", "media", "weather", "calendar", "focus", "miniwidgets", "devices", "battery", "timer", "obsidian", "todoist", "updates", "docker", "homeassistant", "tailscale", "clipboard", "actions"]
 
   function defaultLayoutConfig() {
     return {
       version: 1,
-      order: ["bento", "system", "display", "sound", "media", "actions"],
+      order: ["bento", "system", "display", "sound", "media", "weather", "calendar", "focus", "miniwidgets", "devices", "battery", "timer", "obsidian", "todoist", "updates", "docker", "homeassistant", "tailscale", "clipboard", "actions"],
       sections: {
         bento: true,
         system: true,
         display: true,
         sound: true,
         media: true,
-        actions: true
+        actions: true,
+        weather: true,
+        calendar: true,
+        focus: true,
+        miniwidgets: true,
+        devices: true,
+        battery: true,
+        timer: true,
+        obsidian: true,
+        todoist: true,
+        updates: true,
+        docker: true,
+        homeassistant: true,
+        tailscale: true,
+        clipboard: true
       },
       tiles: {
         wifi: true,
@@ -211,9 +225,16 @@ Panel {
         screenshot: true,
         record: true,
         style: true,
-        lock: true
+        lock: true,
+        bitwarden: true
       },
-      keyboardShortcuts: true
+      keyboardShortcuts: true,
+      weatherLocation: "",
+      obsidianInbox: "~/gdrive/notes/inbox.md",
+      haEntities: "",
+      timerFocusMin: 25,
+      timerShortMin: 5,
+      timerLongMin: 15
     }
   }
 
@@ -232,7 +253,12 @@ Panel {
     }
     for (var j = 0; j < def.order.length; j++) {
       var dk = def.order[j]
-      if (!seen[dk]) orderOut.push(dk)
+      if (!seen[dk]) {
+        seen[dk] = true
+        var actIdx = orderOut.indexOf("actions")
+        if (actIdx >= 0) orderOut.splice(actIdx, 0, dk)
+        else orderOut.push(dk)
+      }
     }
     var secs = Object.assign({}, def.sections)
     if (raw.sections && typeof raw.sections === "object") {
@@ -246,12 +272,23 @@ Panel {
         if (raw.tiles[tk] !== undefined) tiles[tk] = !!raw.tiles[tk]
       }
     }
+    function clampInt(v, fallback, lo, hi) {
+      var n = parseInt(v, 10)
+      if (!isFinite(n)) n = fallback
+      return Math.max(lo, Math.min(hi, n))
+    }
     return {
       version: 1,
       order: orderOut,
       sections: secs,
       tiles: tiles,
-      keyboardShortcuts: raw.keyboardShortcuts !== undefined ? !!raw.keyboardShortcuts : true
+      keyboardShortcuts: raw.keyboardShortcuts !== undefined ? !!raw.keyboardShortcuts : true,
+      weatherLocation: typeof raw.weatherLocation === "string" ? raw.weatherLocation : "",
+      obsidianInbox: typeof raw.obsidianInbox === "string" && raw.obsidianInbox.trim() !== "" ? raw.obsidianInbox : def.obsidianInbox,
+      haEntities: typeof raw.haEntities === "string" ? raw.haEntities : "",
+      timerFocusMin: clampInt(raw.timerFocusMin, def.timerFocusMin, 1, 180),
+      timerShortMin: clampInt(raw.timerShortMin, def.timerShortMin, 1, 180),
+      timerLongMin: clampInt(raw.timerLongMin, def.timerLongMin, 1, 180)
     }
   }
 
@@ -263,12 +300,13 @@ Panel {
     printErrors: false
   }
 
+  readonly property var defaultLayoutCfg: defaultLayoutConfig()
   property var layoutConfig: {
     try {
       var txt = layoutConfigFile.text()
       if (txt && String(txt).trim() !== "") return normalizeLayoutConfig(JSON.parse(txt))
     } catch (e) {}
-    return defaultLayoutConfig()
+    return defaultLayoutCfg
   }
 
   readonly property var layoutOrder: layoutConfig && Array.isArray(layoutConfig.order) ? layoutConfig.order : defaultSectionOrder
@@ -337,6 +375,10 @@ Panel {
     var next = normalizeLayoutConfig(layoutConfig)
     next[String(key)] = val
     persistLayoutConfig(next)
+    if (String(key) === "weatherLocation") {
+      root.weatherUpdatedAt = 0
+      if (root.opened) root.refreshWeather(true)
+    }
   }
 
   function handleCustomizeResetClick() {
@@ -350,12 +392,565 @@ Panel {
     persistLayoutConfig(defaultLayoutConfig())
   }
 
+  // =========================================================================
+  // EXTRA WIDGETS STATE (weather, calendar, focus, timer, obsidian, todoist,
+  // updates, docker, home assistant, tailscale, clipboard, devices)
+  // =========================================================================
+  property bool widgetTextInputFocused: false
+
+  // --- Weather (wttr.in) ---
+  property var weatherData: null
+  property bool weatherLoading: false
+  property string weatherError: ""
+  property double weatherUpdatedAt: 0
+
+  function weatherGlyph(code) {
+    var c = String(code || "")
+    if (c === "113") return String.fromCodePoint(0xF0599)
+    if (c === "116") return String.fromCodePoint(0xF0595)
+    if (c === "119" || c === "122") return String.fromCodePoint(0xF0590)
+    if (c === "143" || c === "248" || c === "260") return String.fromCodePoint(0xF0591)
+    if (c === "200" || c === "386" || c === "389" || c === "392" || c === "395") return String.fromCodePoint(0xF0593)
+    if (c === "179" || c === "227" || c === "230" || c === "323" || c === "326" || c === "329" || c === "332" || c === "335" || c === "338" || c === "368" || c === "371" || c === "362" || c === "365") return String.fromCodePoint(0xF0598)
+    if (c === "176" || c === "263" || c === "266" || c === "281" || c === "284" || c === "293" || c === "296") return String.fromCodePoint(0xF0597)
+    if (c === "299" || c === "302" || c === "305" || c === "308" || c === "353" || c === "356" || c === "359") return String.fromCodePoint(0xF0596)
+    if (c === "311" || c === "314" || c === "317" || c === "320" || c === "350") return String.fromCodePoint(0xF067F)
+    return String.fromCodePoint(0xF0595)
+  }
+
+  function applyWeatherJson(raw) {
+    try {
+      var d = JSON.parse(String(raw || "{}"))
+      var cc = d && d.current_condition && d.current_condition[0]
+      if (!cc) throw new Error("no current_condition")
+      var area = d.nearest_area && d.nearest_area[0]
+      var locName = area && area.areaName && area.areaName[0] ? String(area.areaName[0].value || "") : ""
+      var day = d.weather && d.weather[0] ? d.weather[0] : null
+      root.weatherData = {
+        temp: Math.round(Number(cc.temp_C || 0)),
+        feels: Math.round(Number(cc.FeelsLikeC || 0)),
+        desc: cc.weatherDesc && cc.weatherDesc[0] ? String(cc.weatherDesc[0].value || "") : "",
+        code: String(cc.weatherCode || ""),
+        humidity: Math.round(Number(cc.humidity || 0)),
+        wind: Math.round(Number(cc.windspeedKmph || 0)),
+        location: locName,
+        high: day && day.maxtempC !== undefined ? Math.round(Number(day.maxtempC)) : null,
+        low: day && day.mintempC !== undefined ? Math.round(Number(day.mintempC)) : null
+      }
+      root.weatherError = ""
+      root.weatherUpdatedAt = Date.now()
+    } catch (e) {
+      if (!root.weatherData) root.weatherError = "unavailable"
+    }
+  }
+
+  function refreshWeather(force) {
+    if (weatherProc.running) return
+    var now = Date.now()
+    if (!force && root.weatherUpdatedAt > 0 && (now - root.weatherUpdatedAt) < 10 * 60 * 1000) return
+    root.weatherLoading = true
+    root.weatherError = ""
+    var loc = String(root.layoutConfig && root.layoutConfig.weatherLocation ? root.layoutConfig.weatherLocation : "").trim()
+    var url = "https://wttr.in/" + (loc ? encodeURIComponent(loc) : "") + "?format=j1"
+    weatherProc.command = ["curl", "-fsS", "--max-time", "12", url]
+    weatherProc.running = true
+  }
+
+  // --- Battery helper ---
+  function batteryGlyph(percent, charging) {
+    if (charging) return String.fromCodePoint(0xF0084)
+    var p = Number(percent || 0)
+    if (p >= 90) return String.fromCodePoint(0xF0082)
+    if (p >= 80) return String.fromCodePoint(0xF0081)
+    if (p >= 70) return String.fromCodePoint(0xF0080)
+    if (p >= 60) return String.fromCodePoint(0xF007F)
+    if (p >= 50) return String.fromCodePoint(0xF007E)
+    if (p >= 40) return String.fromCodePoint(0xF007D)
+    if (p >= 30) return String.fromCodePoint(0xF007C)
+    if (p >= 20) return String.fromCodePoint(0xF007B)
+    if (p >= 10) return String.fromCodePoint(0xF007A)
+    return String.fromCodePoint(0xF008E)
+  }
+
+  // --- Focus profiles (combined DND + Night Light + Stay Awake) ---
+  readonly property var focusProfiles: [
+    { key: "off", label: root.tr("focus.off"), icon: String.fromCodePoint(0xF0156), dnd: false, nightlight: false, stayAwake: false },
+    { key: "work", label: root.tr("focus.work"), icon: String.fromCodePoint(0xF13AB), dnd: true, nightlight: true, stayAwake: false },
+    { key: "call", label: root.tr("focus.call"), icon: String.fromCodePoint(0xF02CB), dnd: true, nightlight: false, stayAwake: true },
+    { key: "stream", label: root.tr("focus.stream"), icon: String.fromCodePoint(0xF040A), dnd: false, nightlight: false, stayAwake: true }
+  ]
+
+  readonly property string activeFocusProfile: {
+    for (var i = 0; i < focusProfiles.length; i++) {
+      var p = focusProfiles[i]
+      if (root.dndEnabled === p.dnd && root.nightlightEnabled === p.nightlight && root.stayAwake === p.stayAwake) return p.key
+    }
+    return ""
+  }
+
+  function setFocusProfile(key) {
+    var chosen = null
+    for (var i = 0; i < focusProfiles.length; i++) {
+      if (focusProfiles[i].key === key) { chosen = focusProfiles[i]; break }
+    }
+    if (!chosen) return
+    if (root.dndEnabled !== chosen.dnd) root.toggleDnd()
+    if (root.nightlightEnabled !== chosen.nightlight) root.toggleNightlight()
+    if (root.stayAwake !== chosen.stayAwake) root.toggleStayAwake()
+  }
+
+  // --- Timer / Pomodoro ---
+  property string timerPreset: "focus"
+  property int timerRemaining: 1500
+  property int timerTotal: 1500
+  property bool timerRunning: false
+  property double timerEndAt: 0
+  property var timerHistory: []
+
+  function timerPresetMinutes(val) {
+    var cfg = root.layoutConfig || ({})
+    if (val === "focus") return Math.max(1, Math.min(180, parseInt(cfg.timerFocusMin, 10) || 25))
+    if (val === "short") return Math.max(1, Math.min(180, parseInt(cfg.timerShortMin, 10) || 5))
+    return Math.max(1, Math.min(180, parseInt(cfg.timerLongMin, 10) || 15))
+  }
+
+  function timerPresetSeconds(val) {
+    return timerPresetMinutes(val) * 60
+  }
+
+  readonly property var timerPresetItems: [
+    { label: root.tr("timer.focus"), value: "focus", seconds: root.timerPresetMinutes("focus") * 60, icon: String.fromCodePoint(0xF13AB) },
+    { label: root.tr("timer.short"), value: "short", seconds: root.timerPresetMinutes("short") * 60, icon: String.fromCodePoint(0xF051B) },
+    { label: root.tr("timer.long"), value: "long", seconds: root.timerPresetMinutes("long") * 60, icon: String.fromCodePoint(0xF051F) }
+  ]
+
+  function timerPresetLabel(val) {
+    var items = root.timerPresetItems
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].value === val) return items[i].label
+    }
+    return val
+  }
+
+  function timerSelectPreset(val) {
+    var secs = root.timerPresetSeconds(val)
+    root.timerPreset = String(val)
+    root.timerRunning = false
+    root.timerEndAt = 0
+    root.timerTotal = secs
+    root.timerRemaining = secs
+  }
+
+  function timerAdjustPreset(delta) {
+    var cur = Math.round(root.timerPresetSeconds(root.timerPreset) / 60)
+    var next = Math.max(1, Math.min(180, cur + delta))
+    var key = root.timerPreset === "focus" ? "timerFocusMin" : (root.timerPreset === "short" ? "timerShortMin" : "timerLongMin")
+    root.setLayoutPref(key, next)
+    if (!root.timerRunning) {
+      root.timerTotal = next * 60
+      root.timerRemaining = next * 60
+    }
+  }
+
+  function timerToggle() {
+    if (root.timerRunning) {
+      root.timerRunning = false
+      root.timerRemaining = Math.max(0, Math.ceil((root.timerEndAt - Date.now()) / 1000))
+      root.timerEndAt = 0
+    } else {
+      if (root.timerRemaining <= 0) root.timerRemaining = root.timerTotal
+      root.timerEndAt = Date.now() + root.timerRemaining * 1000
+      root.timerRunning = true
+    }
+  }
+
+  function timerReset() {
+    root.timerRunning = false
+    root.timerEndAt = 0
+    root.timerRemaining = root.timerTotal
+  }
+
+  function timerTick() {
+    if (!root.timerRunning) return
+    var rem = Math.max(0, Math.ceil((root.timerEndAt - Date.now()) / 1000))
+    root.timerRemaining = rem
+    if (rem <= 0) {
+      root.timerRunning = false
+      root.timerEndAt = 0
+      var label = root.timerPresetLabel(root.timerPreset)
+      var mins = Math.round(root.timerTotal / 60)
+      var hist = root.timerHistory.slice()
+      hist.unshift({ label: label, minutes: mins, endedAt: Date.now() })
+      root.timerHistory = hist.slice(0, 5)
+      root.timerRemaining = root.timerTotal
+      Quickshell.execDetached([
+        "omarchy-notification-send",
+        root.tr("timer.notifTitle"),
+        root.tr("timer.notifBody", label, mins)
+      ])
+    }
+  }
+
+  readonly property string timerClock: {
+    var s = Math.max(0, Math.round(root.timerRemaining))
+    var m = Math.floor(s / 60)
+    var sec = s % 60
+    return (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec
+  }
+
+  // --- Obsidian quick note ---
+  readonly property string obsidianScript: pluginDir + "/scripts/obsidian_ctl.py"
+  readonly property string obsidianInboxPath: root.layoutConfig && root.layoutConfig.obsidianInbox ? String(root.layoutConfig.obsidianInbox) : "~/gdrive/notes/inbox.md"
+  property bool obsidianBusy: false
+  property string obsidianLastResult: ""
+  property bool obsidianLastOk: false
+
+  function addObsidianNote(text) {
+    var t = String(text || "").trim()
+    if (!t || obsidianProc.running) return
+    root.obsidianBusy = true
+    root.obsidianLastResult = ""
+    obsidianProc.command = ["/usr/bin/python3", root.obsidianScript, "append", root.obsidianInboxPath, t]
+    obsidianProc.running = true
+  }
+
+  // --- Calendar (gog) ---
+  readonly property string calendarScript: pluginDir + "/scripts/calendar_ctl.py"
+  property var calendarState: ({ ok: false, events: [], error: "" })
+  property bool calendarBusy: false
+  property double calendarUpdatedAt: 0
+
+  function refreshCalendar(force) {
+    if (calendarProc.running) return
+    if (!force && root.calendarUpdatedAt > 0 && Date.now() - root.calendarUpdatedAt < 5 * 60 * 1000) return
+    root.calendarBusy = true
+    calendarProc.command = ["/usr/bin/python3", root.calendarScript]
+    calendarProc.running = true
+  }
+
+  function formatClock(ms) {
+    var loc = Qt.locale(Commons.I18n.formatLocale)
+    return loc.toString(new Date(Number(ms)), "HH:mm")
+  }
+
+  function formatDay(ms) {
+    var loc = Qt.locale(Commons.I18n.formatLocale)
+    return loc.toString(new Date(Number(ms)), "ddd d MMM")
+  }
+
+  // --- Todoist ---
+  readonly property string todoistScript: pluginDir + "/scripts/todoist_ctl.py"
+  property var todoistState: ({ ok: false, tasks: [], error: "" })
+  property bool todoistBusy: false
+  property bool todoistMutating: false
+
+  function refreshTodoist() {
+    if (todoistProc.running) return
+    root.todoistBusy = true
+    todoistProc.command = ["/usr/bin/python3", root.todoistScript, "list"]
+    todoistProc.running = true
+  }
+
+  function todoistAdd(text) {
+    var t = String(text || "").trim()
+    if (!t || todoistActionProc.running) return
+    root.todoistMutating = true
+    todoistActionProc.command = ["/usr/bin/python3", root.todoistScript, "add", t]
+    todoistActionProc.running = true
+  }
+
+  function todoistClose(taskId) {
+    if (!taskId || todoistActionProc.running) return
+    root.todoistMutating = true
+    todoistActionProc.command = ["/usr/bin/python3", root.todoistScript, "close", String(taskId)]
+    todoistActionProc.running = true
+  }
+
+  // --- Updates ---
+  readonly property string updatesScript: pluginDir + "/scripts/updates_ctl.py"
+  property var updatesState: ({ ok: false, repo: [], aur: [], total: 0 })
+  property bool updatesBusy: false
+  property double updatesUpdatedAt: 0
+  readonly property int updatesTotal: root.updatesState && root.updatesState.total !== undefined ? Number(root.updatesState.total) : 0
+
+  function refreshUpdates(force) {
+    if (updatesProc.running) return
+    if (!force && root.updatesUpdatedAt > 0 && Date.now() - root.updatesUpdatedAt < 30 * 60 * 1000) return
+    root.updatesBusy = true
+    updatesProc.command = ["/usr/bin/python3", root.updatesScript]
+    updatesProc.running = true
+  }
+
+  function startSystemUpdate() {
+    root.close()
+    Quickshell.execDetached(["omarchy-launch-tui", "omarchy-update"])
+  }
+
+  // --- Docker ---
+  readonly property string dockerScript: pluginDir + "/scripts/docker_ctl.py"
+  property var dockerState: ({ ok: false, error: "", containers: [] })
+  property bool dockerBusy: false
+
+  function refreshDocker() {
+    if (dockerProc.running) return
+    root.dockerBusy = true
+    dockerProc.command = ["/usr/bin/python3", root.dockerScript, "list"]
+    dockerProc.running = true
+  }
+
+  function dockerAction(kind, name) {
+    if (dockerActionProc.running) return
+    dockerActionProc.command = ["/usr/bin/python3", root.dockerScript, String(kind), String(name)]
+    dockerActionProc.running = true
+  }
+
+  // --- Home Assistant ---
+  readonly property string haScript: pluginDir + "/scripts/homeassistant_ctl.py"
+  readonly property string haEntitiesPref: root.layoutConfig && root.layoutConfig.haEntities ? String(root.layoutConfig.haEntities) : ""
+  property var haState: ({ ok: false, error: "", entities: [] })
+  property bool haBusy: false
+
+  function refreshHomeAssistant() {
+    if (haProc.running) return
+    root.haBusy = true
+    haProc.command = ["/usr/bin/python3", root.haScript, "list", root.haEntitiesPref]
+    haProc.running = true
+  }
+
+  function toggleHomeAssistant(entityId) {
+    if (!entityId || haActionProc.running) return
+    haActionProc.command = ["/usr/bin/python3", root.haScript, "toggle", String(entityId)]
+    haActionProc.running = true
+  }
+
+  // --- Tailscale ---
+  readonly property string tailscaleScript: pluginDir + "/scripts/tailscale_ctl.py"
+  property var tailscaleState: ({ ok: false, error: "", state: "", running: false, hostname: "", ips: [], peers: [] })
+  property bool tailscaleBusy: false
+  property bool taildropBusy: false
+
+  function refreshTailscale() {
+    if (tailscaleProc.running) return
+    root.tailscaleBusy = true
+    tailscaleProc.command = ["/usr/bin/python3", root.tailscaleScript, "status"]
+    tailscaleProc.running = true
+  }
+
+  function setTailscaleRunning(up) {
+    if (tailscaleActionProc.running) return
+    tailscaleActionProc.command = ["/usr/bin/python3", root.tailscaleScript, up ? "up" : "down"]
+    tailscaleActionProc.running = true
+  }
+
+  function taildropSend(peer) {
+    if (!peer || taildropProc.running) return
+    root.close()
+    root.taildropBusy = true
+    taildropProc.command = ["/usr/bin/python3", root.tailscaleScript, "send", String(peer)]
+    taildropProc.running = true
+  }
+
+  // --- Clipboard history ---
+  readonly property string clipboardScript: pluginDir + "/scripts/clipboard_ctl.py"
+  property var clipboardHistory: []
+
+  function copyClipboardIndex(i) {
+    var idx = Math.round(Number(i))
+    if (idx < 0 || idx >= root.clipboardHistory.length) return
+    Quickshell.execDetached(["/usr/bin/python3", root.clipboardScript, "copy", String(idx)])
+  }
+
+  function clearClipboardHistory() {
+    root.clipboardHistory = []
+    Quickshell.execDetached(["/usr/bin/python3", root.clipboardScript, "clear"])
+  }
+
+  // --- Devices / headsets / wave3 ---
+  readonly property string headsetScript: pluginDir + "/scripts/headset_ctl.py"
+  readonly property string wave3SyncScript: pluginDir + "/scripts/wave3_mute_sync.py"
+  property var headsetState: ({})
+  property bool headsetBusy: false
+  property double headsetUpdatedAt: 0
+  property string headsetActionMessage: ""
+  property bool headsetActionError: false
+  property int batteryTick: 0
+  property var wave3SyncState: ({ available: false, card: -1, numid: -1, sources: [], primary: "", muted: false })
+
+  readonly property var upowerDevicesList: (UPower.devices && UPower.devices.values) ? UPower.devices.values : []
+
+  function targetKeyForName(name) {
+    var n = String(name || "").toLowerCase()
+    if (n.indexOf("wh-1000xm") >= 0 || n.indexOf("wf-1000xm") >= 0 || n.indexOf("wh-") >= 0 || n.indexOf("wf-") >= 0 || n.indexOf("sony") >= 0) return "sony"
+    if (n.indexOf("airpods") >= 0) return "airpods"
+    if (n.indexOf("cmf") >= 0 || n.indexOf("nothing") >= 0) return "cmf"
+    return ""
+  }
+
+  function headsetDefaults(target) {
+    if (target === "sony") {
+      return {
+        label: "Sony WH-1000XM5", tool: null, available: false, paired: false, connected: false,
+        address: "", name: "Sony WH-1000XM5", battery: -1, batteryParts: [], noiseMode: "",
+        noiseModes: ["anc", "ambient", "off"], ambientLevel: null, speakToChat: null, dsee: null,
+        eqPreset: "", eqPresets: ["off", "rock", "pop", "jazz", "bright", "bass"], capabilities: {}, error: ""
+      }
+    }
+    if (target === "airpods") {
+      return {
+        label: "AirPods Pro 3", tool: null, available: false, paired: false, connected: false,
+        address: "", name: "AirPods Pro 3", battery: -1, batteryParts: [], noiseMode: "",
+        noiseModes: ["anc", "adaptive", "transparency", "off"], ambientLevel: null, speakToChat: null, dsee: null,
+        eqPreset: "", eqPresets: [], capabilities: {}, error: ""
+      }
+    }
+    return {
+      label: "CMF Buds 2 Pro", tool: null, available: false, paired: false, connected: false,
+      address: "", name: "CMF Buds 2 Pro", battery: -1, batteryParts: [], noiseMode: "",
+      noiseModes: ["high", "mid", "low", "adaptive", "transparency", "off"], ambientLevel: null, speakToChat: null, dsee: null,
+      eqPreset: "", eqPresets: ["dirac", "pop", "rock", "classical", "electronic", "vocals", "custom"], capabilities: {}, error: ""
+    }
+  }
+
+  function headsetInfo(target) {
+    var def = headsetDefaults(target)
+    var cur = root.headsetState ? root.headsetState[target] : null
+    if (!cur) return def
+    return Object.assign({}, def, cur)
+  }
+
+  function noiseModeLabel(mode) {
+    var m = String(mode || "").toLowerCase()
+    if (m === "anc") return root.tr("noise.anc")
+    if (m === "ambient") return root.tr("noise.ambient")
+    if (m === "off") return root.tr("noise.off")
+    if (m === "transparency") return root.tr("noise.transparency")
+    if (m === "adaptive") return root.tr("noise.adaptive")
+    if (m === "high") return root.tr("noise.high")
+    if (m === "mid") return root.tr("noise.mid")
+    if (m === "low") return root.tr("noise.low")
+    return m
+  }
+
+  function eqPresetLabel(preset) {
+    var p = String(preset || "")
+    if (!p) return ""
+    return p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ")
+  }
+
+  readonly property var deviceBatteryRows: {
+    var tick = root.batteryTick
+    var rows = []
+    var seen = ({})
+    var targets = [
+      { key: "sony", name: "Sony WH-1000XM5", match: ["wh-1000xm", "wf-1000xm", "wh-", "wf-", "sony"], glyph: String.fromCodePoint(0xF02CB) },
+      { key: "airpods", name: "AirPods Pro 3", match: ["airpods"], glyph: String.fromCodePoint(0xF02CB) },
+      { key: "cmf", name: "CMF Buds 2 Pro", match: ["cmf", "nothing"], glyph: String.fromCodePoint(0xF02CB) }
+    ]
+    if (root.batteryPresent) {
+      seen["laptop"] = true
+      rows.push({
+        key: "laptop", name: root.tr("devices.laptop"), glyph: root.batteryGlyph(root.batteryPercent, root.batteryCharging),
+        percent: root.batteryPercent, connected: true, kind: "laptop", target: "",
+        status: root.batteryCharging ? root.tr("battery.charging") : root.tr("devices.onBattery")
+      })
+    }
+    var upList = root.upowerDevicesList || []
+    var bt = []
+    if (root.btGroups) {
+      var conn = root.btGroups.connected || []
+      var pair = root.btGroups.paired || []
+      for (var ci = 0; ci < conn.length; ci++) bt.push(conn[ci])
+      for (var pi = 0; pi < pair.length; pi++) bt.push(pair[pi])
+    }
+    for (var i = 0; i < bt.length; i++) {
+      var r = bt[i]
+      if (!r || !r.address || seen[r.address]) continue
+      seen[r.address] = true
+      var pct = (r.batteryAvailable && r.batteryPercent >= 0) ? r.batteryPercent : -1
+      for (var u = 0; u < upList.length; u++) {
+        var dev = upList[u]
+        if (!dev || pct >= 0) continue
+        var np = String(dev.nativePath || "").replace(/_/g, ":").toUpperCase()
+        var dm = String(dev.model || "").toLowerCase()
+        var pv = Number(dev.percentage)
+        if (dev.percentage !== undefined && pv >= 0 && (np.indexOf(String(r.address).toUpperCase()) >= 0 || (dm !== "" && dm === String(r.name).toLowerCase()))) {
+          pct = Math.round(pv <= 1 && pv > 0 ? pv * 100 : pv)
+        }
+      }
+      var tf = root.targetKeyForName(r.name)
+      if (tf !== "" && root.headsetState && root.headsetState[tf]) {
+        var hs = root.headsetState[tf]
+        if (hs.connected && Number(hs.battery) >= 0) pct = Number(hs.battery)
+      }
+      var glyph = r.glyph || String.fromCodePoint(0xF02CB)
+      for (var ti = 0; ti < targets.length; ti++) {
+        if (targets[ti].key === tf) { glyph = targets[ti].glyph; break }
+      }
+      rows.push({
+        key: r.address, name: r.name, glyph: glyph, percent: pct, connected: !!r.connected,
+        kind: "bluetooth", target: tf, status: r.connected ? root.tr("common.connected") : root.tr("devices.disconnected")
+      })
+    }
+    for (var k = 0; k < upList.length; k++) {
+      var d = upList[k]
+      if (!d || d.isLaptopBattery || d === UPower.displayDevice) continue
+      var model = String(d.model || "").trim()
+      if (!model) continue
+      var upct = Number(d.percentage)
+      if (d.percentage === undefined || upct < 0) continue
+      var dup = false
+      for (var j = 0; j < rows.length; j++) {
+        if (String(rows[j].name).toLowerCase() === model.toLowerCase()) { dup = true; break }
+      }
+      if (dup) continue
+      var pct2 = Math.round(upct <= 1 && upct > 0 ? upct * 100 : upct)
+      rows.push({
+        key: "up:" + String(d.nativePath || model), name: model, glyph: root.batteryGlyph(pct2, false), percent: pct2,
+        connected: !!d.isPresent, kind: "upower", target: root.targetKeyForName(model),
+        status: d.isPresent ? root.tr("common.connected") : root.tr("devices.disconnected")
+      })
+    }
+    for (var t = 0; t < targets.length; t++) {
+      var tg = targets[t]
+      var found = false
+      for (var ri = 0; ri < rows.length; ri++) {
+        if (rows[ri].target === tg.key) { found = true; break }
+      }
+      if (!found) {
+        rows.push({
+          key: "target:" + tg.key, name: tg.name, glyph: tg.glyph, percent: -1,
+          connected: false, kind: "target", target: tg.key, status: root.tr("devices.notPaired")
+        })
+      }
+    }
+    return rows
+  }
+
+  function refreshWave3State() {
+    if (!wave3SyncProc.running) wave3SyncProc.running = true
+  }
+
+  function refreshHeadsetState(force) {
+    if (headsetProc.running) return
+    if (!force && root.headsetUpdatedAt > 0 && Date.now() - root.headsetUpdatedAt < 15000) return
+    root.headsetBusy = true
+    headsetProc.command = ["/usr/bin/python3", root.headsetScript, "probe"]
+    headsetProc.running = true
+  }
+
+  function setHeadsetCommand(target, key, value) {
+    if (headsetActionProc.running) return
+    headsetActionProc.command = ["/usr/bin/python3", root.headsetScript, "set", String(target), String(key), String(value)]
+    headsetActionProc.running = true
+  }
+
   readonly property var visibleQuickActions: {
     var all = [
       { key: "screenshot", icon: "󰄀", label: root.tr("action.screenshot"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-capture-screenshot"] },
       { key: "record", icon: "󰕧", label: root.tr("action.record"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-screenrecord"] },
       { key: "style", icon: "󰸌", label: root.tr("action.style"), cmd: ["omarchy-menu", "toggle", "style"] },
-      { key: "lock", icon: "󰌾", label: root.tr("action.lock"), cmd: ["omarchy-system-lock"] }
+      { key: "lock", icon: "󰌾", label: root.tr("action.lock"), cmd: ["omarchy-system-lock"] },
+      { key: "bitwarden", icon: String.fromCodePoint(0xF0498), label: "Bitwarden", cmd: ["bash", "-lc", "sleep 0.18 && bitwarden-desktop"] }
     ]
     var out = []
     for (var i = 0; i < all.length; i++) {
@@ -1658,6 +2253,13 @@ Panel {
   function refreshMainVisible() {
     refreshToggles()
     refreshNetStatusOnly()
+    root.refreshWeather(false)
+    root.refreshCalendar(false)
+    if (root.isSectionEnabled("todoist")) root.refreshTodoist()
+    if (root.isSectionEnabled("docker")) root.refreshDocker()
+    if (root.isSectionEnabled("tailscale")) root.refreshTailscale()
+    if (root.isSectionEnabled("homeassistant")) root.refreshHomeAssistant()
+    root.refreshUpdates(false)
   }
   function warmInitialCache() {
     refreshMonitor()
@@ -1665,6 +2267,7 @@ Panel {
     refreshNetStatusOnly()
     refreshLocalSend()
     resolveVolumeSink()
+    root.refreshUpdates(false)
   }
 
   Timer {
@@ -1688,12 +2291,14 @@ Panel {
         currentPage = "main"
       }
       pageSlideAnim.stop()
-      mainColumn.x = 0
-      mainColumn.opacity = 1
+      mainFlickable.x = 0
+      mainFlickable.opacity = 1
+      mainFlickable.contentY = 0
       subPageColumn.x = 0
       subPageColumn.opacity = 1
       subPageBody.x = 0
       subPageBody.opacity = 1
+      root.widgetTextInputFocused = false
       selectedMonitorName = ""
       wifiPasswordSsid = ""
       wifiPasswordText = ""
@@ -1702,6 +2307,7 @@ Panel {
       openRefreshTimer.restart()
     } else {
       openRefreshTimer.stop()
+      Quickshell.execDetached(["sony-headphonesctl", "panel-close"])
       clearWifiDetailSecrets()
       wifiPasswordSsid = ""
       wifiPasswordText = ""
@@ -1713,6 +2319,9 @@ Panel {
   onCurrentPageChanged: {
     var prev = _prevPage
     _prevPage = currentPage
+    if (prev === "devices" && currentPage !== "devices") {
+      Quickshell.execDetached(["sony-headphonesctl", "panel-close"])
+    }
     if (currentPage !== "wifi-detail") {
       wifiDetailPsk = ""
       wifiDetailPskPendingCopy = false
@@ -1721,13 +2330,15 @@ Panel {
     if (!opened) return
     if (prev !== currentPage) {
       var target = currentPage === "main"
-        ? mainColumn
+        ? mainFlickable
         : (prev === "main" ? subPageColumn : subPageBody)
       activePageContainer.runPageTransition(target, navDirection)
     }
     if (currentPage !== "wifi" && wifiDevice) wifiDevice.scannerEnabled = false
     if (currentPage === "system") {
       if (batteryPresent) refreshPower()
+    } else if (currentPage === "devices") {
+      root.refreshHeadsetState(true)
     } else if (currentPage === "display" || currentPage === "display-hdr") {
       refreshMonitor()
       refreshHdr()
@@ -2240,6 +2851,453 @@ Panel {
     }
   }
 
+  // =========================================================================
+  // EXTRA WIDGET PROCESSES, TIMERS & PARSERS
+  // =========================================================================
+  property double clockNowMs: Date.now()
+  property string todoistActionMsg: ""
+  property bool todoistActionFailed: false
+
+  Process {
+    id: weatherProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyWeatherJson(text)
+    }
+    stderr: StdioCollector { waitForEnd: true }
+    onRunningChanged: {
+      if (!running) {
+        root.weatherLoading = false
+        if (!root.weatherData && root.weatherError === "") root.weatherError = "unavailable"
+      }
+    }
+  }
+
+  Process {
+    id: obsidianProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.obsidianLastOk = !!d.ok
+          root.obsidianLastResult = d.ok ? root.tr("obsidian.saved") : String(d.error || "error")
+        } catch (e) {
+          root.obsidianLastOk = false
+          root.obsidianLastResult = "error"
+        }
+        root.obsidianBusy = false
+        obsidianFeedbackTimer.restart()
+      }
+    }
+    onRunningChanged: if (!running) root.obsidianBusy = false
+  }
+
+  Timer {
+    id: obsidianFeedbackTimer
+    interval: 2600
+    repeat: false
+    onTriggered: { root.obsidianLastResult = ""; root.obsidianLastOk = false }
+  }
+
+  Process {
+    id: calendarProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.calendarState = {
+            ok: !!d.ok,
+            error: String(d.error || ""),
+            events: Array.isArray(d.events) ? d.events : []
+          }
+        } catch (e) {
+          root.calendarState = ({ ok: false, error: "parse", events: [] })
+        }
+        root.calendarBusy = false
+        root.calendarUpdatedAt = Date.now()
+      }
+    }
+    onRunningChanged: if (!running) root.calendarBusy = false
+  }
+
+  Process {
+    id: todoistProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.todoistState = {
+            ok: !!d.ok,
+            error: String(d.error || ""),
+            tasks: Array.isArray(d.tasks) ? d.tasks : []
+          }
+        } catch (e) {
+          root.todoistState = ({ ok: false, error: "parse", tasks: [] })
+        }
+        root.todoistBusy = false
+      }
+    }
+    onRunningChanged: if (!running) root.todoistBusy = false
+  }
+
+  Process {
+    id: todoistActionProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.todoistActionFailed = !d.ok
+          root.todoistActionMsg = d.ok ? "" : String(d.error || "error")
+        } catch (e) {
+          root.todoistActionFailed = true
+          root.todoistActionMsg = "error"
+        }
+        root.todoistMutating = false
+        root.refreshTodoist()
+        todoistFeedbackTimer.restart()
+      }
+    }
+    onRunningChanged: if (!running) root.todoistMutating = false
+  }
+
+  Timer {
+    id: todoistFeedbackTimer
+    interval: 3500
+    repeat: false
+    onTriggered: { root.todoistActionMsg = ""; root.todoistActionFailed = false }
+  }
+
+  Process {
+    id: updatesProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.updatesState = {
+            ok: !!d.ok,
+            repo: Array.isArray(d.repo) ? d.repo : [],
+            aur: Array.isArray(d.aur) ? d.aur : [],
+            total: Number(d.total || 0)
+          }
+        } catch (e) {
+          root.updatesState = ({ ok: false, repo: [], aur: [], total: 0 })
+        }
+        root.updatesBusy = false
+        root.updatesUpdatedAt = Date.now()
+      }
+    }
+    onRunningChanged: if (!running) root.updatesBusy = false
+  }
+
+  Process {
+    id: dockerProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.dockerState = {
+            ok: !!d.ok,
+            error: String(d.error || ""),
+            containers: Array.isArray(d.containers) ? d.containers : []
+          }
+        } catch (e) {
+          root.dockerState = ({ ok: false, error: "parse", containers: [] })
+        }
+        root.dockerBusy = false
+      }
+    }
+    onRunningChanged: if (!running) root.dockerBusy = false
+  }
+
+  Process {
+    id: dockerActionProc
+    stdout: StdioCollector { waitForEnd: true }
+    onRunningChanged: {
+      if (!running) {
+        root.refreshDocker()
+        dockerSettleTimer.restart()
+      }
+    }
+  }
+
+  Timer {
+    id: dockerSettleTimer
+    interval: 700
+    repeat: false
+    onTriggered: root.refreshDocker()
+  }
+
+  Process {
+    id: haProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.haState = {
+            ok: !!d.ok,
+            error: String(d.error || ""),
+            entities: Array.isArray(d.entities) ? d.entities : []
+          }
+        } catch (e) {
+          root.haState = ({ ok: false, error: "parse", entities: [] })
+        }
+        root.haBusy = false
+      }
+    }
+    onRunningChanged: if (!running) root.haBusy = false
+  }
+
+  Process {
+    id: haActionProc
+    stdout: StdioCollector { waitForEnd: true }
+    onRunningChanged: {
+      if (!running) {
+        root.refreshHomeAssistant()
+        haSettleTimer.restart()
+      }
+    }
+  }
+
+  Timer {
+    id: haSettleTimer
+    interval: 650
+    repeat: false
+    onTriggered: root.refreshHomeAssistant()
+  }
+
+  Process {
+    id: tailscaleProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          root.tailscaleState = {
+            ok: !!d.ok,
+            error: String(d.error || ""),
+            state: String(d.state || ""),
+            running: !!d.running,
+            hostname: String(d.hostname || ""),
+            ips: Array.isArray(d.ips) ? d.ips : [],
+            peers: Array.isArray(d.peers) ? d.peers : []
+          }
+        } catch (e) {
+          root.tailscaleState = ({ ok: false, error: "parse", state: "", running: false, hostname: "", ips: [], peers: [] })
+        }
+        root.tailscaleBusy = false
+      }
+    }
+    onRunningChanged: if (!running) root.tailscaleBusy = false
+  }
+
+  Process {
+    id: tailscaleActionProc
+    stdout: StdioCollector { waitForEnd: true }
+    onRunningChanged: {
+      if (!running) {
+        root.refreshTailscale()
+        tailscaleSettleTimer.restart()
+      }
+    }
+  }
+
+  Timer {
+    id: tailscaleSettleTimer
+    interval: 900
+    repeat: false
+    onTriggered: root.refreshTailscale()
+  }
+
+  Process {
+    id: taildropProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var msg = root.tr("tailscale.sendError")
+        var ok = false
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          ok = !!d.ok
+          if (ok) msg = root.tr("tailscale.sent")
+          else if (d.error) msg = String(d.error)
+        } catch (e) {}
+        root.taildropBusy = false
+        Quickshell.execDetached(["omarchy-notification-send", "Taildrop", msg])
+      }
+    }
+    onRunningChanged: if (!running) root.taildropBusy = false
+  }
+
+  Process {
+    id: clipboardWatchProc
+    command: ["/usr/bin/python3", "-u", root.clipboardScript, "watch"]
+    running: true
+    stdout: SplitParser {
+      onRead: function(line) {
+        try {
+          var arr = JSON.parse(String(line || "[]"))
+          if (Array.isArray(arr)) root.clipboardHistory = arr
+        } catch (e) {}
+      }
+    }
+    onRunningChanged: if (!running) clipboardRestartTimer.restart()
+  }
+
+  Timer {
+    id: clipboardRestartTimer
+    interval: 3000
+    repeat: false
+    onTriggered: if (!clipboardWatchProc.running) clipboardWatchProc.running = true
+  }
+
+  Process {
+    id: headsetProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          if (d && typeof d === "object") root.headsetState = d
+        } catch (e) {}
+        root.headsetBusy = false
+        root.headsetUpdatedAt = Date.now()
+      }
+    }
+    onRunningChanged: if (!running) root.headsetBusy = false
+  }
+
+  Process {
+    id: headsetActionProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var ok = false
+        var msg = ""
+        try {
+          var d = JSON.parse(String(text || "{}"))
+          ok = !!d.ok
+          msg = ok ? root.tr("devices.applied") : String(d.error || "error")
+        } catch (e) {
+          msg = "error"
+        }
+        root.headsetActionError = !ok
+        root.headsetActionMessage = msg
+        headsetFeedbackTimer.restart()
+        root.refreshHeadsetState(true)
+      }
+    }
+    onRunningChanged: if (!running) root.headsetBusy = false
+  }
+
+  Timer {
+    id: headsetFeedbackTimer
+    interval: 4500
+    repeat: false
+    onTriggered: { root.headsetActionMessage = ""; root.headsetActionError = false }
+  }
+
+  Process {
+    id: wave3SyncProc
+    command: ["/usr/bin/python3", "-u", root.wave3SyncScript]
+    running: true
+    stdout: SplitParser {
+      onRead: function(line) {
+        try {
+          var d = JSON.parse(String(line || "{}"))
+          if (d && typeof d === "object") root.wave3SyncState = d
+        } catch (e) {}
+      }
+    }
+    onRunningChanged: if (!running) wave3SyncRestartTimer.restart()
+  }
+
+  Timer {
+    id: wave3SyncRestartTimer
+    interval: 4000
+    repeat: false
+    onTriggered: if (!wave3SyncProc.running) wave3SyncProc.running = true
+  }
+
+  Timer {
+    id: pomodoroTimer
+    interval: 250
+    running: root.timerRunning
+    repeat: true
+    onTriggered: root.timerTick()
+  }
+
+  Timer {
+    id: clockTickTimer
+    interval: 1000
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.clockNowMs = Date.now()
+  }
+
+  Timer {
+    id: batteryTickTimer
+    interval: 5000
+    running: root.opened
+    repeat: true
+    onTriggered: {
+      root.batteryTick += 1
+      if (root.batteryPresent) root.refreshPower()
+    }
+  }
+
+  Timer {
+    id: weatherRefreshTimer
+    interval: 600000
+    running: root.opened
+    repeat: true
+    onTriggered: root.refreshWeather(false)
+  }
+
+  Timer {
+    id: calendarRefreshTimer
+    interval: 300000
+    running: root.opened
+    repeat: true
+    onTriggered: root.refreshCalendar(false)
+  }
+
+  Timer {
+    id: extrasRefreshTimer
+    interval: 10000
+    running: root.opened
+    repeat: true
+    onTriggered: {
+      if (root.isSectionEnabled("docker")) root.refreshDocker()
+      if (root.isSectionEnabled("tailscale")) root.refreshTailscale()
+      if (root.isSectionEnabled("homeassistant")) root.refreshHomeAssistant()
+      if (root.currentPage === "devices") root.refreshHeadsetState(false)
+    }
+  }
+
+  Timer {
+    id: todoistRefreshTimer
+    interval: 20000
+    running: root.opened
+    repeat: true
+    onTriggered: if (root.isSectionEnabled("todoist")) root.refreshTodoist()
+  }
+
+  Timer {
+    id: updatesPeriodicTimer
+    interval: 1800000
+    running: true
+    repeat: true
+    onTriggered: root.refreshUpdates(false)
+  }
+
   // --- IPC Handler ---
   IpcHandler {
     target: "trikoo.control-center"
@@ -2301,6 +3359,21 @@ Panel {
     }
   }
 
+  // Activity badge on the bar icon: timer running or updates pending.
+  Rectangle {
+    visible: root.timerRunning || root.updatesTotal > 0
+    anchors.top: barButton.top
+    anchors.right: barButton.right
+    anchors.topMargin: 1
+    anchors.rightMargin: 1
+    width: Style.space(7)
+    height: width
+    radius: width / 2
+    color: root.timerRunning ? themeTokens.accent : (root.bar ? root.bar.urgent : themeTokens.urgent)
+    border.width: 1
+    border.color: root.bar ? root.bar.background : themeTokens.bg
+  }
+
   // =========================================================================
   // MAIN FLOATING CONTROL CENTER PANEL
   // =========================================================================
@@ -2313,7 +3386,7 @@ Panel {
     focusTarget: keyCatcher
     padding: Style.space(14)
     contentWidth: panel.fittedContentWidth(Style.space(384))
-    contentHeight: panel.fittedContentHeight(activePageContainer.implicitHeight, Style.space(780))
+    contentHeight: panel.fittedContentHeight(activePageContainer.implicitHeight)
 
     // Subtract the bar strip from the overlay input mask so clicks on sibling
     // bar widgets (Wi-Fi, Power, Clock, etc.) reach the real bar directly in
@@ -2347,7 +3420,7 @@ Panel {
           if (root.navigateForward()) event.accepted = true
           return
         }
-        if (root.keyboardShortcutsEnabled && root.currentPage === "main" && event.modifiers === Qt.NoModifier) {
+        if (root.keyboardShortcutsEnabled && root.currentPage === "main" && event.modifiers === Qt.NoModifier && !root.widgetTextInputFocused) {
           var t = String(event.text || "").toLowerCase()
           if (t === "w") { root.navigateTo("wifi"); event.accepted = true }
           else if (t === "b") { root.navigateTo("bluetooth"); event.accepted = true }
@@ -2386,7 +3459,13 @@ Panel {
       Item {
         id: activePageContainer
         width: parent.width
-        implicitHeight: root.currentPage === "main" ? mainColumn.implicitHeight : subPageColumn.implicitHeight
+        readonly property real mainMaxHeight: {
+          var avail = panel.availableCardHeight > 0 ? panel.availableCardHeight : Style.space(780)
+          return Math.max(Style.space(160), avail - panel.verticalContentInset)
+        }
+        implicitHeight: root.currentPage === "main"
+          ? Math.min(mainColumn.implicitHeight, mainMaxHeight)
+          : subPageColumn.implicitHeight
         height: implicitHeight
         clip: true
 
@@ -2396,8 +3475,8 @@ Panel {
         function runPageTransition(target, dir) {
           if (!target) return
           pageSlideAnim.stop()
-          mainColumn.x = 0
-          mainColumn.opacity = 1
+          mainFlickable.x = 0
+          mainFlickable.opacity = 1
           subPageColumn.x = 0
           subPageColumn.opacity = 1
           subPageBody.x = 0
@@ -2435,11 +3514,26 @@ Panel {
         // =====================================================================
         // MAIN BENTO GRID VIEW (Dynamic macOS-style customizable order & visibility)
         // =====================================================================
-        Item {
-          id: mainColumn
+        Flickable {
+          id: mainFlickable
           visible: root.currentPage === "main"
           width: parent.width
-          readonly property int spacing: Style.space(10)
+          height: activePageContainer.implicitHeight
+          contentWidth: width
+          contentHeight: mainColumn.implicitHeight
+          interactive: contentHeight > height
+          boundsBehavior: Flickable.StopAtBounds
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: mainFlickable.contentHeight > mainFlickable.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+          }
+          TouchpadScroll { flickable: mainFlickable }
+
+          Item {
+            id: mainColumn
+            visible: root.currentPage === "main"
+            width: mainFlickable.width
+            readonly property int spacing: Style.space(10)
           // Only animate section y-shifts while actively viewing main (e.g. media
           // appearing/disappearing); never while opening or navigating back.
           readonly property bool layoutAnimReady: root.opened && root.currentPage === "main" && !pageSlideAnim.running
@@ -2450,6 +3544,20 @@ Panel {
             if (key === "display") return displayBentoCard
             if (key === "sound") return soundBentoCard
             if (key === "media") return mediaBentoCard
+            if (key === "weather") return weatherCard
+            if (key === "calendar") return calendarCard
+            if (key === "focus") return focusCard
+            if (key === "miniwidgets") return miniWidgetsCard
+            if (key === "devices") return devicesCard
+            if (key === "battery") return batteryCard
+            if (key === "timer") return timerCard
+            if (key === "obsidian") return obsidianCard
+            if (key === "todoist") return todoistCard
+            if (key === "updates") return updatesCard
+            if (key === "docker") return dockerCard
+            if (key === "homeassistant") return haCard
+            if (key === "tailscale") return tailscaleCard
+            if (key === "clipboard") return clipboardCard
             if (key === "actions") return footerActionsRow
             return null
           }
@@ -2468,13 +3576,17 @@ Panel {
             if (key === "actions") {
               return root.visibleQuickActions.length > 0
             }
+            if (key === "battery") {
+              return root.batteryPresent
+            }
             return true
           }
 
           function sectionHeight(key) {
             var it = sectionItem(key)
             if (!it) return 0
-            return it.height > 0 ? it.height : it.implicitHeight
+            if (it.implicitHeight > 0) return it.implicitHeight
+            return it.height > 0 ? it.height : 0
           }
 
           function sectionY(key) {
@@ -3306,6 +4418,133 @@ Panel {
             }
           }
 
+          // --- NEW CUSTOMIZABLE WIDGETS ---
+          WeatherCard {
+            id: weatherCard
+            visible: root.isSectionEnabled("weather")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("weather")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          CalendarCard {
+            id: calendarCard
+            visible: root.isSectionEnabled("calendar")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("calendar")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          FocusCard {
+            id: focusCard
+            visible: root.isSectionEnabled("focus")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("focus")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          MiniWidgetsCard {
+            id: miniWidgetsCard
+            visible: root.isSectionEnabled("miniwidgets")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("miniwidgets")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          DevicesCard {
+            id: devicesCard
+            visible: root.isSectionEnabled("devices")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("devices")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          BatteryCard {
+            id: batteryCard
+            visible: root.isSectionEnabled("battery") && root.batteryPresent
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("battery")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          TimerCard {
+            id: timerCard
+            visible: root.isSectionEnabled("timer")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("timer")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          ObsidianCard {
+            id: obsidianCard
+            visible: root.isSectionEnabled("obsidian")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("obsidian")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          TodoistCard {
+            id: todoistCard
+            visible: root.isSectionEnabled("todoist")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("todoist")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          UpdatesCard {
+            id: updatesCard
+            visible: root.isSectionEnabled("updates")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("updates")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          DockerCard {
+            id: dockerCard
+            visible: root.isSectionEnabled("docker")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("docker")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          HomeAssistantCard {
+            id: haCard
+            visible: root.isSectionEnabled("homeassistant")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("homeassistant")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          TailscaleCard {
+            id: tailscaleCard
+            visible: root.isSectionEnabled("tailscale")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("tailscale")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
+          ClipboardCard {
+            id: clipboardCard
+            visible: root.isSectionEnabled("clipboard")
+            root: root
+            theme: themeTokens
+            targetY: mainColumn.sectionY("clipboard")
+            layoutAnimReady: mainColumn.layoutAnimReady
+          }
+
           // --- ROW 6: Quick Actions Footer Strip ---
           Row {
             id: footerActionsRow
@@ -3413,6 +4652,7 @@ Panel {
             }
           }
         }
+        }
 
         // =====================================================================
         // SUB-PAGE DRILL-DOWN VIEWS
@@ -3434,7 +4674,8 @@ Panel {
                    (root.currentPage === "audio" ? root.tr("sound.title") :
                    (root.currentPage === "display-hdr" ? root.tr("display.hdrTitle") :
                    (root.currentPage === "customize" ? root.tr("custom.title") :
-                   (root.currentPage === "system" ? root.tr("sys.title") : root.tr("display.title"))))))))
+                   (root.currentPage === "devices" ? root.tr("devices.title") :
+                   (root.currentPage === "system" ? root.tr("sys.title") : root.tr("display.title")))))))))
             toggleState: root.currentPage === "wifi"
               ? ({ key: "wifi", checked: root.wifiEnabled })
               : (root.currentPage === "bluetooth"
@@ -3475,6 +4716,7 @@ Panel {
               if (displayHdrPageLoader.active && displayHdrPageLoader.item) return displayHdrPageLoader.item.implicitHeight
               if (localSendPageLoader.active && localSendPageLoader.item) return localSendPageLoader.item.implicitHeight
               if (systemPageLoader.active && systemPageLoader.item) return systemPageLoader.item.implicitHeight
+              if (devicesPageLoader.active && devicesPageLoader.item) return devicesPageLoader.item.implicitHeight
               if (customizePageLoader.active && customizePageLoader.item) return customizePageLoader.item.implicitHeight
               return 0
             }
@@ -3583,6 +4825,19 @@ Panel {
               width: parent.width
               sourceComponent: Component {
                 SystemPage {
+                  root: subPageColumn.host
+                  theme: themeTokens
+                }
+              }
+            }
+
+            Loader {
+              id: devicesPageLoader
+              active: root.currentPage === "devices"
+              visible: active
+              width: parent.width
+              sourceComponent: Component {
+                DevicesPage {
                   root: subPageColumn.host
                   theme: themeTokens
                 }

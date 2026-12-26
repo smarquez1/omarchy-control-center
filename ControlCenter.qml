@@ -2176,65 +2176,9 @@ Panel {
     }
     return list
   }
-  property int selectedPlayerIndex: 0
-  readonly property var activePlayer: {
-    if (mprisPlayers.length === 0) return null
-    for (var i = 0; i < mprisPlayers.length; i++) {
-      if (mprisPlayers[i].isPlaying) return mprisPlayers[i]
-    }
-    var idx = Math.max(0, Math.min(selectedPlayerIndex, mprisPlayers.length - 1))
-    return mprisPlayers[idx]
-  }
-  readonly property bool hasMedia: activePlayer !== null
+  readonly property bool hasMedia: mprisPlayers.length > 0
   function singleLineText(s) {
     return String(s || "").replace(/\s+/g, " ").trim()
-  }
-
-  readonly property string mediaTitle: {
-    var title = activePlayer && activePlayer.trackTitle ? singleLineText(activePlayer.trackTitle) : ""
-    return title || tr("media.nothingPlaying")
-  }
-  readonly property string mediaArtist: {
-    if (!activePlayer) return tr("media.player")
-    var artist = singleLineText(activePlayer.trackArtist)
-    var app = singleLineText(activePlayer.identity || activePlayer.desktopEntry)
-    if (artist && app) return artist + " · " + app
-    return artist || app || tr("media.label")
-  }
-  readonly property string mediaArtUrl: activePlayer && activePlayer.trackArtUrl ? String(activePlayer.trackArtUrl) : ""
-  readonly property bool mediaPlaying: !!(activePlayer && activePlayer.isPlaying)
-  property real mediaPosition: 0
-  readonly property real mediaLength: activePlayer && activePlayer.length > 0 ? Number(activePlayer.length) : 0
-  readonly property bool mediaSeekable: !!(activePlayer && activePlayer.canSeek && mediaLength > 0)
-  readonly property real mediaProgress: mediaLength > 0 ? Math.max(0, Math.min(1, mediaPosition / mediaLength)) : 0
-
-  onActivePlayerChanged: {
-    mediaPosition = activePlayer && activePlayer.positionSupported ? Number(activePlayer.position || 0) : 0
-  }
-
-  function seekMediaToRatio(ratio) {
-    if (!activePlayer || !mediaSeekable) return
-    var clamped = Math.max(0, Math.min(1, Number(ratio) || 0))
-    var targetSec = clamped * mediaLength
-    activePlayer.position = targetSec
-    mediaPosition = targetSec
-  }
-
-  Timer {
-    interval: 1000
-    running: root.opened && root.hasMedia && root.mediaLength > 0
-    repeat: true
-    triggeredOnStart: true
-    onTriggered: {
-      if (root.activePlayer && root.activePlayer.positionSupported) {
-        root.mediaPosition = Number(root.activePlayer.position || 0)
-      }
-    }
-  }
-
-  function cycleMediaPlayer() {
-    if (mprisPlayers.length <= 1) return
-    selectedPlayerIndex = (selectedPlayerIndex + 1) % mprisPlayers.length
   }
 
   // =========================================================================
@@ -4251,167 +4195,215 @@ Panel {
             }
           }
 
-          // --- ROW 5: Now Playing (Auto-collapses when idle, live seek bar when playing) ---
+          // --- ROW 5: Now Playing (all MPRIS players at once, each with own controls) ---
           BentoCard {
             id: mediaBentoCard
             visible: root.isSectionEnabled("media") && root.hasMedia
             y: mainColumn.sectionY("media")
             theme: themeTokens
             width: parent.width
-            implicitHeight: Style.space(root.mediaLength > 0 ? 72 : 66)
+            implicitHeight: mediaColumn.implicitHeight + padding * 2
             height: implicitHeight
             padding: Style.space(10)
             Behavior on y { enabled: mainColumn.layoutAnimReady; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
-            Item {
-              anchors.fill: parent
-              clip: true
+            Column {
+              id: mediaColumn
+              anchors.left: parent.left
+              anchors.right: parent.right
+              spacing: Style.space(8)
 
-              Row {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: parent.height - (root.mediaLength > 0 ? Style.space(8) : 0)
-                spacing: Style.space(10)
+              Repeater {
+                model: Mpris.players
 
-                Rectangle {
-                  id: artBox
-                  width: Math.min(Style.space(42), parent.height)
-                  height: width
-                  anchors.verticalCenter: parent.verticalCenter
-                  radius: Math.min(themeTokens.radius, height / 2)
-                  color: root.mediaPlaying ? themeTokens.cardActiveFill : themeTokens.badgeOffFill
-                  border.width: 1
-                  border.color: themeTokens.cardBorder
-                  clip: true
+                delegate: Item {
+                  id: playerRow
+                  required property var modelData
+                  readonly property var player: modelData
+                  readonly property bool shown: !!(player && (player.trackTitle || player.trackArtist || player.isPlaying || player.canPlay))
+                  readonly property bool playing: !!(player && player.isPlaying)
+                  readonly property string appName: player ? root.singleLineText(player.identity || player.desktopEntry) : ""
+                  readonly property string title: {
+                    var t = player ? root.singleLineText(player.trackTitle) : ""
+                    return t || appName || root.tr("media.nothingPlaying")
+                  }
+                  readonly property string subtitle: {
+                    if (!player) return root.tr("media.player")
+                    var artist = root.singleLineText(player.trackArtist)
+                    if (artist && appName) return artist + " · " + appName
+                    return artist || appName || root.tr("media.label")
+                  }
+                  readonly property string artUrl: player && player.trackArtUrl ? String(player.trackArtUrl) : ""
+                  readonly property real playerLength: player && player.length > 0 ? Number(player.length) : 0
+                  readonly property bool seekable: !!(player && player.canSeek && playerLength > 0)
+                  property real position: 0
+                  readonly property real progress: playerLength > 0 ? Math.max(0, Math.min(1, position / playerLength)) : 0
 
-                  Image {
-                    id: albumArtImg
-                    anchors.fill: parent
-                    visible: root.mediaArtUrl !== "" && status === Image.Ready
-                    source: root.mediaArtUrl
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    smooth: true
+                  visible: shown
+                  width: mediaColumn.width
+                  height: shown ? Style.space(playerLength > 0 ? 52 : 46) : 0
+
+                  Timer {
+                    interval: 1000
+                    running: root.opened && playerRow.shown && playerRow.playerLength > 0 && !!(playerRow.player && playerRow.player.positionSupported)
+                    repeat: true
+                    triggeredOnStart: true
+                    onTriggered: {
+                      if (playerRow.player && playerRow.player.positionSupported) {
+                        playerRow.position = Number(playerRow.player.position || 0)
+                      }
+                    }
                   }
 
-                  Text {
-                    anchors.centerIn: parent
-                    visible: !albumArtImg.visible
-                    textFormat: Text.PlainText
-                    text: root.mediaPlaying ? "󰎈" : "󰎆"
-                    color: root.mediaPlaying ? themeTokens.accent : themeTokens.dimFg
-                    font.family: themeTokens.fontFamily
-                    font.pixelSize: Style.font.heading
+                  function seekToRatio(ratio) {
+                    if (!playerRow.seekable) return
+                    var clamped = Math.max(0, Math.min(1, Number(ratio) || 0))
+                    var targetSec = clamped * playerRow.playerLength
+                    playerRow.player.position = targetSec
+                    playerRow.position = targetSec
                   }
 
-                  MouseArea {
-                    anchors.fill: parent
-                    cursorShape: root.mprisPlayers.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: root.cycleMediaPlayer()
+                  Row {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: parent.height - (playerRow.playerLength > 0 ? Style.space(8) : 0)
+                    spacing: Style.space(10)
+
+                    Rectangle {
+                      id: artBox
+                      width: Math.min(Style.space(42), parent.height)
+                      height: width
+                      anchors.verticalCenter: parent.verticalCenter
+                      radius: Math.min(themeTokens.radius, height / 2)
+                      color: playerRow.playing ? themeTokens.cardActiveFill : themeTokens.badgeOffFill
+                      border.width: 1
+                      border.color: themeTokens.cardBorder
+                      clip: true
+
+                      Image {
+                        id: albumArtImg
+                        anchors.fill: parent
+                        visible: playerRow.artUrl !== "" && status === Image.Ready
+                        source: playerRow.artUrl
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        smooth: true
+                      }
+
+                      Text {
+                        anchors.centerIn: parent
+                        visible: !albumArtImg.visible
+                        textFormat: Text.PlainText
+                        text: playerRow.playing ? "󰎈" : "󰎆"
+                        color: playerRow.playing ? themeTokens.accent : themeTokens.dimFg
+                        font.family: themeTokens.fontFamily
+                        font.pixelSize: Style.font.heading
+                      }
+                    }
+
+                    Column {
+                      anchors.verticalCenter: parent.verticalCenter
+                      width: Math.max(0, parent.width - artBox.width - playerControlsRow.width - parent.spacing * 2)
+                      spacing: Style.space(2)
+                      clip: true
+
+                      Text {
+                        width: parent.width
+                        text: playerRow.title
+                        textFormat: Text.PlainText
+                        color: themeTokens.fg
+                        font.family: themeTokens.uiFontFamily
+                        font.pixelSize: Style.font.bodySmall
+                        font.weight: Font.DemiBold
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                      }
+
+                      Text {
+                        width: parent.width
+                        text: playerRow.subtitle
+                        textFormat: Text.PlainText
+                        color: themeTokens.dimFg
+                        font.family: themeTokens.uiFontFamily
+                        font.pixelSize: Style.font.caption
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                      }
+                    }
+
+                    Row {
+                      id: playerControlsRow
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: Style.space(4)
+
+                      IconBadge {
+                        theme: themeTokens
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: Style.space(30)
+                        iconText: "󰒮"
+                        active: false
+                        opacity: playerRow.player && playerRow.player.canGoPrevious ? 1.0 : 0.35
+                        interactive: !!(playerRow.player && playerRow.player.canGoPrevious)
+                        onClicked: if (playerRow.player) playerRow.player.previous()
+                      }
+
+                      IconBadge {
+                        theme: themeTokens
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: Style.space(30)
+                        iconText: playerRow.playing ? "󰏤" : "󰐊"
+                        active: playerRow.playing
+                        opacity: playerRow.player && (playerRow.player.canTogglePlaying || playerRow.player.canPlay || playerRow.player.canPause) ? 1.0 : 0.35
+                        interactive: !!(playerRow.player && (playerRow.player.canTogglePlaying || playerRow.player.canPlay || playerRow.player.canPause))
+                        onClicked: if (playerRow.player) playerRow.player.togglePlaying()
+                      }
+
+                      IconBadge {
+                        theme: themeTokens
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: Style.space(30)
+                        iconText: "󰒭"
+                        active: false
+                        opacity: playerRow.player && playerRow.player.canGoNext ? 1.0 : 0.35
+                        interactive: !!(playerRow.player && playerRow.player.canGoNext)
+                        onClicked: if (playerRow.player) playerRow.player.next()
+                      }
+                    }
                   }
-                }
 
-                Column {
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: Math.max(0, parent.width - artBox.width - mediaControlsRow.width - parent.spacing * 2)
-                  spacing: Style.space(2)
-                  clip: true
+                  // Live seekable progress hairline along the bottom edge of each player
+                  Rectangle {
+                    visible: playerRow.playerLength > 0
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: seekMouse.containsMouse && playerRow.seekable ? Style.space(5) : Style.space(3)
+                    radius: Math.min(themeTokens.radius, height / 2)
+                    color: Qt.rgba(themeTokens.fg.r, themeTokens.fg.g, themeTokens.fg.b, 0.14)
+                    clip: true
 
-                  Text {
-                    width: parent.width
-                    text: root.mediaTitle
-                    textFormat: Text.PlainText
-                    color: themeTokens.fg
-                    font.family: themeTokens.uiFontFamily
-                    font.pixelSize: Style.font.bodySmall
-                    font.weight: Font.DemiBold
-                    maximumLineCount: 1
-                    elide: Text.ElideRight
-                  }
+                    Behavior on height { NumberAnimation { duration: Style.duration(100) } }
 
-                  Text {
-                    width: parent.width
-                    text: root.mediaArtist + (root.mprisPlayers.length > 1 ? " (" + (root.selectedPlayerIndex + 1) + "/" + root.mprisPlayers.length + ")" : "")
-                    textFormat: Text.PlainText
-                    color: themeTokens.dimFg
-                    font.family: themeTokens.uiFontFamily
-                    font.pixelSize: Style.font.caption
-                    maximumLineCount: 1
-                    elide: Text.ElideRight
-                  }
-                }
+                    Rectangle {
+                      height: parent.height
+                      width: parent.width * playerRow.progress
+                      color: themeTokens.accent
+                      Behavior on width { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
+                    }
 
-                Row {
-                  id: mediaControlsRow
-                  anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.space(4)
-
-                  IconBadge {
-                    theme: themeTokens
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: Style.space(30)
-                    iconText: "󰒮"
-                    active: false
-                    opacity: root.activePlayer && root.activePlayer.canGoPrevious ? 1.0 : 0.35
-                    interactive: !!(root.activePlayer && root.activePlayer.canGoPrevious)
-                    onClicked: if (root.activePlayer) root.activePlayer.previous()
-                  }
-
-                  IconBadge {
-                    theme: themeTokens
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: Style.space(30)
-                    iconText: root.mediaPlaying ? "󰏤" : "󰐊"
-                    active: root.hasMedia
-                    opacity: root.activePlayer && (root.activePlayer.canTogglePlaying || root.activePlayer.canPlay || root.activePlayer.canPause) ? 1.0 : 0.35
-                    interactive: !!(root.activePlayer && (root.activePlayer.canTogglePlaying || root.activePlayer.canPlay || root.activePlayer.canPause))
-                    onClicked: if (root.activePlayer) root.activePlayer.togglePlaying()
-                  }
-
-                  IconBadge {
-                    theme: themeTokens
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: Style.space(30)
-                    iconText: "󰒭"
-                    active: false
-                    opacity: root.activePlayer && root.activePlayer.canGoNext ? 1.0 : 0.35
-                    interactive: !!(root.activePlayer && root.activePlayer.canGoNext)
-                    onClicked: if (root.activePlayer) root.activePlayer.next()
-                  }
-                }
-              }
-
-              // Live seekable progress hairline along the bottom edge
-              Rectangle {
-                visible: root.mediaLength > 0
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: mediaSeekMouse.containsMouse && root.mediaSeekable ? Style.space(5) : Style.space(3)
-                radius: Math.min(themeTokens.radius, height / 2)
-                color: Qt.rgba(themeTokens.fg.r, themeTokens.fg.g, themeTokens.fg.b, 0.14)
-                clip: true
-
-                Behavior on height { NumberAnimation { duration: Style.duration(100) } }
-
-                Rectangle {
-                  height: parent.height
-                  width: parent.width * root.mediaProgress
-                  color: themeTokens.accent
-                  Behavior on width { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
-                }
-
-                MouseArea {
-                  id: mediaSeekMouse
-                  anchors.fill: parent
-                  anchors.topMargin: -Style.space(4)
-                  anchors.bottomMargin: -Style.space(4)
-                  enabled: root.mediaSeekable
-                  hoverEnabled: enabled
-                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                  onClicked: function(mouse) {
-                    root.seekMediaToRatio(mouse.x / Math.max(1, width))
+                    MouseArea {
+                      id: seekMouse
+                      anchors.fill: parent
+                      anchors.topMargin: -Style.space(4)
+                      anchors.bottomMargin: -Style.space(4)
+                      enabled: playerRow.seekable
+                      hoverEnabled: enabled
+                      cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                      onClicked: function(mouse) {
+                        playerRow.seekToRatio(mouse.x / Math.max(1, width))
+                      }
+                    }
                   }
                 }
               }

@@ -641,6 +641,11 @@ Panel {
     return loc.toString(new Date(Number(ms)), "ddd d MMM")
   }
 
+  function openCalendarApp() {
+    root.close()
+    Quickshell.execDetached(["omarchy-launch-or-focus-webapp", "calendar", "https://calendar.google.com"])
+  }
+
   // --- Todoist ---
   readonly property string todoistScript: pluginDir + "/scripts/todoist_ctl.py"
   property var todoistState: ({ ok: false, tasks: [], error: "" })

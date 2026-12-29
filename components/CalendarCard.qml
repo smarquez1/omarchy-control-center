@@ -41,7 +41,7 @@ BentoCard {
         if (card.state.error === "not-authenticated" || card.state.error === "missing-tool") return card.root.tr("calendar.notAuth")
         return card.root.tr("calendar.error")
       }
-      onClicked: card.root.refreshCalendar(true)
+      onClicked: card.root.openCalendarApp()
     }
 
     Text {

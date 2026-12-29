@@ -1007,9 +1007,9 @@ Panel {
   readonly property var visibleQuickActions: {
     var all = [
       { key: "screenshot", icon: "󰄀", label: root.tr("action.screenshot"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-capture-screenshot"] },
-      { key: "record", icon: "󰕧", label: root.tr("action.record"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-screenrecord"] },
-      { key: "style", icon: "󰸌", label: root.tr("action.style"), cmd: ["omarchy-menu", "toggle", "style"] },
-      { key: "lock", icon: "󰌾", label: root.tr("action.lock"), cmd: ["omarchy-system-lock"] },
+      { key: "record", icon: "󰕧", label: root.tr("action.record"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-capture-screenrecording"] },
+      { key: "style", icon: "󰸌", label: root.tr("action.style"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-menu toggle style"] },
+      { key: "lock", icon: "󰌾", label: root.tr("action.lock"), cmd: ["bash", "-lc", "sleep 0.18 && omarchy-system-lock"] },
       { key: "bitwarden", icon: String.fromCodePoint(0xF0498), label: "Bitwarden", cmd: ["bash", "-lc", "sleep 0.18 && bitwarden-desktop"] }
     ]
     var out = []

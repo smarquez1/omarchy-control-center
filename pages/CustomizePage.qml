@@ -41,7 +41,7 @@ Flickable {
   }
 
   width: parent ? parent.width : Style.space(356)
-  implicitHeight: Math.min(col.implicitHeight, Style.space(560))
+  implicitHeight: Math.min(col.implicitHeight, root.subPageMaxHeight > 0 ? root.subPageMaxHeight : Style.space(560))
   contentWidth: width
   contentHeight: col.implicitHeight
   clip: true
@@ -505,7 +505,7 @@ Flickable {
           Row {
             width: parent.width
             spacing: Style.space(5)
-            readonly property real w3: Math.floor((width - spacing * 2) / 3)
+            readonly property real w3: Math.floor((width - spacing) / 2)
 
             TileChip {
               width: parent.w3
@@ -520,13 +520,6 @@ Flickable {
               label: "Bluetooth"
               checked: root.tileVisible("bluetooth")
               onToggled: root.setTileVisible("bluetooth", !root.tileVisible("bluetooth"))
-            }
-            TileChip {
-              width: parent.w3
-              iconText: "󰀂"
-              label: root.tr("ls.title")
-              checked: root.tileVisible("localsend")
-              onToggled: root.setTileVisible("localsend", !root.tileVisible("localsend"))
             }
           }
         }

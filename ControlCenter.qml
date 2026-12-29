@@ -79,6 +79,15 @@ Panel {
   // --- Navigation state (Chrome-style Back/Forward history) ---
   // "main" | "wifi" | "wifi-detail" | "bluetooth" | "localsend" | "audio" | "display" | "display-hdr" | "system"
   property string currentPage: "main"
+
+  // Max height available to a sub-page's Flickable body so long pages (e.g.
+  // Customize) use the full window height instead of a fixed 560px cap.
+  readonly property real subPageMaxHeight: {
+    var avail = panel.availableCardHeight > 0 ? panel.availableCardHeight : Style.space(780)
+    var total = Math.max(Style.space(160), avail - panel.verticalContentInset)
+    var chrome = subPageHeader.height + subPageSeparator.height + subPageColumn.spacing * 2
+    return Math.max(Style.space(200), total - chrome)
+  }
   property string _prevPage: "main"
   property int navDirection: 1
   property var navBackStack: []
@@ -4892,6 +4901,7 @@ Panel {
           spacing: Style.space(10)
 
           SubPageHeader {
+            id: subPageHeader
             theme: themeTokens
             backLabel: root.tr("common.back")
             title: root.currentPage === "wifi" ? root.tr("net.wifiNetwork") :
@@ -4925,7 +4935,7 @@ Panel {
             }
           }
 
-          PanelSeparator { foreground: themeTokens.fg }
+          PanelSeparator { id: subPageSeparator; foreground: themeTokens.fg }
 
           // Lazy-loaded sub-pages keep main open instant and memory lean.
           // Wrapping them in subPageBody preserves height during subpage switches

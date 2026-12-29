@@ -10,7 +10,7 @@ Flickable {
   required property var transfersModel
 
   width: parent ? parent.width : Style.space(356)
-  implicitHeight: Math.min(col.implicitHeight, Style.space(560))
+  implicitHeight: Math.min(col.implicitHeight, root.subPageMaxHeight > 0 ? root.subPageMaxHeight : Style.space(560))
   contentWidth: width
   contentHeight: col.implicitHeight
   clip: true

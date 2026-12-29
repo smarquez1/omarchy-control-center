@@ -10,7 +10,7 @@ Flickable {
   required property var theme
 
   width: parent ? parent.width : Style.space(356)
-  implicitHeight: Math.min(col.implicitHeight, Style.space(560))
+  implicitHeight: Math.min(col.implicitHeight, root.subPageMaxHeight > 0 ? root.subPageMaxHeight : Style.space(560))
   contentWidth: width
   contentHeight: col.implicitHeight
   clip: true
@@ -35,6 +35,7 @@ Flickable {
       return page.root.tr("devices.notPaired")
     }
 
+    visible: hc.info.connected
     theme: page.theme
     width: parent ? parent.width : Style.space(340)
     implicitHeight: hcCol.implicitHeight + Style.space(20)
@@ -243,6 +244,66 @@ Flickable {
             }
           }
         }
+
+        Column {
+          visible: (hc.info.eqBands || []).length > 0 || hc.info.clearBass !== null
+          width: parent.width
+          spacing: Style.space(3)
+
+          Text {
+            textFormat: Text.PlainText
+            text: page.root.tr("devices.manualEq")
+            color: page.theme.subtleFg
+            font.family: page.theme.uiFontFamily
+            font.pixelSize: Style.font.caption - 1
+          }
+
+          RowLayout {
+            width: parent.width
+            spacing: Style.space(4)
+
+            Repeater {
+              model: hc.info.eqBands || []
+              delegate: Column {
+                required property int index
+                required property int modelData
+                Layout.fillWidth: true
+                spacing: 0
+
+                Text {
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  horizontalAlignment: Text.AlignHCenter
+                  text: String(modelData > 0 ? "+" + modelData : modelData)
+                  color: page.theme.fg
+                  font.family: page.theme.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.weight: Font.DemiBold
+                }
+
+                Text {
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  horizontalAlignment: Text.AlignHCenter
+                  text: ["400", "1k", "2.5k", "6.3k", "16k"][index] || String(index + 1)
+                  color: page.theme.dimFg
+                  font.family: page.theme.uiFontFamily
+                  font.pixelSize: Style.font.caption - 2
+                }
+              }
+            }
+          }
+
+          Text {
+            visible: hc.info.clearBass !== null
+            width: parent.width
+            textFormat: Text.PlainText
+            text: page.root.tr("devices.clearBass") + ": " + String(hc.info.clearBass)
+            color: page.theme.dimFg
+            font.family: page.theme.uiFontFamily
+            font.pixelSize: Style.font.caption - 1
+          }
+        }
       }
 
       Text {
@@ -359,6 +420,7 @@ Flickable {
 
     // --- Elgato Wave 3 mute sync ---
     BentoCard {
+      visible: page.root.wave3SyncState.available
       theme: page.theme
       width: parent.width
       implicitHeight: waveCol.implicitHeight + Style.space(20)

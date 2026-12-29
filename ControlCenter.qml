@@ -195,12 +195,12 @@ Panel {
   // PERSISTENT CONTROL CENTER LAYOUT & PREFERENCES (~/.config/omarchy/control-center.json)
   // =========================================================================
   readonly property string layoutConfigPath: homeDir + "/.config/omarchy/control-center.json"
-  readonly property var defaultSectionOrder: ["bento", "system", "display", "sound", "media", "weather", "calendar", "focus", "miniwidgets", "devices", "battery", "timer", "obsidian", "todoist", "updates", "docker", "homeassistant", "tailscale", "clipboard", "actions"]
+  readonly property var defaultSectionOrder: ["bento", "system", "display", "sound", "media", "weather", "calendar", "miniwidgets", "devices", "battery", "timer", "obsidian", "todoist", "updates", "docker", "homeassistant", "tailscale", "clipboard", "actions"]
 
   function defaultLayoutConfig() {
     return {
       version: 1,
-      order: ["bento", "system", "display", "sound", "media", "weather", "calendar", "focus", "miniwidgets", "devices", "battery", "timer", "obsidian", "todoist", "updates", "docker", "homeassistant", "tailscale", "clipboard", "actions"],
+      order: ["bento", "system", "display", "sound", "media", "weather", "calendar", "miniwidgets", "devices", "battery", "timer", "obsidian", "todoist", "updates", "docker", "homeassistant", "tailscale", "clipboard", "actions"],
       sections: {
         bento: true,
         system: true,
@@ -210,7 +210,6 @@ Panel {
         actions: true,
         weather: true,
         calendar: true,
-        focus: true,
         miniwidgets: true,
         devices: true,
         battery: true,
@@ -404,7 +403,7 @@ Panel {
   }
 
   // =========================================================================
-  // EXTRA WIDGETS STATE (weather, calendar, focus, timer, obsidian, todoist,
+  // EXTRA WIDGETS STATE (weather, calendar, timer, obsidian, todoist,
   // updates, docker, home assistant, tailscale, clipboard, devices)
   // =========================================================================
   property bool widgetTextInputFocused: false
@@ -481,33 +480,6 @@ Panel {
     if (p >= 20) return String.fromCodePoint(0xF007B)
     if (p >= 10) return String.fromCodePoint(0xF007A)
     return String.fromCodePoint(0xF008E)
-  }
-
-  // --- Focus profiles (combined DND + Night Light + Stay Awake) ---
-  readonly property var focusProfiles: [
-    { key: "off", label: root.tr("focus.off"), icon: String.fromCodePoint(0xF0156), dnd: false, nightlight: false, stayAwake: false },
-    { key: "work", label: root.tr("focus.work"), icon: String.fromCodePoint(0xF13AB), dnd: true, nightlight: true, stayAwake: false },
-    { key: "call", label: root.tr("focus.call"), icon: String.fromCodePoint(0xF02CB), dnd: true, nightlight: false, stayAwake: true },
-    { key: "stream", label: root.tr("focus.stream"), icon: String.fromCodePoint(0xF040A), dnd: false, nightlight: false, stayAwake: true }
-  ]
-
-  readonly property string activeFocusProfile: {
-    for (var i = 0; i < focusProfiles.length; i++) {
-      var p = focusProfiles[i]
-      if (root.dndEnabled === p.dnd && root.nightlightEnabled === p.nightlight && root.stayAwake === p.stayAwake) return p.key
-    }
-    return ""
-  }
-
-  function setFocusProfile(key) {
-    var chosen = null
-    for (var i = 0; i < focusProfiles.length; i++) {
-      if (focusProfiles[i].key === key) { chosen = focusProfiles[i]; break }
-    }
-    if (!chosen) return
-    if (root.dndEnabled !== chosen.dnd) root.toggleDnd()
-    if (root.nightlightEnabled !== chosen.nightlight) root.toggleNightlight()
-    if (root.stayAwake !== chosen.stayAwake) root.toggleStayAwake()
   }
 
   // --- Timer / Pomodoro ---
@@ -3721,7 +3693,6 @@ Panel {
             if (key === "media") return mediaBentoCard
             if (key === "weather") return weatherCard
             if (key === "calendar") return calendarCard
-            if (key === "focus") return focusCard
             if (key === "miniwidgets") return miniWidgetsCard
             if (key === "devices") return devicesCard
             if (key === "battery") return batteryCard
@@ -4535,15 +4506,6 @@ Panel {
             root: root
             theme: themeTokens
             targetY: mainColumn.sectionY("calendar")
-            layoutAnimReady: mainColumn.layoutAnimReady
-          }
-
-          FocusCard {
-            id: focusCard
-            visible: root.isSectionEnabled("focus")
-            root: root
-            theme: themeTokens
-            targetY: mainColumn.sectionY("focus")
             layoutAnimReady: mainColumn.layoutAnimReady
           }
 

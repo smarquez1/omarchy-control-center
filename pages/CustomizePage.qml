@@ -25,7 +25,6 @@ Flickable {
     if (key === "media") return { icon: "󰎈", title: root.tr("custom.secMedia"), sub: root.tr("custom.secMediaSub") }
     if (key === "weather") return { icon: String.fromCodePoint(0xF0599), title: root.tr("custom.secWeather"), sub: root.tr("custom.secWeatherSub") }
     if (key === "calendar") return { icon: String.fromCodePoint(0xF00ED), title: root.tr("custom.secCalendar"), sub: root.tr("custom.secCalendarSub") }
-    if (key === "focus") return { icon: String.fromCodePoint(0xF13AB), title: root.tr("custom.secFocus"), sub: root.tr("custom.secFocusSub") }
     if (key === "miniwidgets") return { icon: String.fromCodePoint(0xF082E), title: root.tr("custom.secMini"), sub: root.tr("custom.secMiniSub") }
     if (key === "devices") return { icon: String.fromCodePoint(0xF02CB), title: root.tr("custom.secDevices"), sub: root.tr("custom.secDevicesSub") }
     if (key === "battery") return { icon: String.fromCodePoint(0xF0082), title: root.tr("custom.secBattery"), sub: root.tr("custom.secBatterySub") }

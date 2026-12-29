@@ -13,6 +13,15 @@ BentoCard {
   readonly property var state: card.root.todoistState || ({ ok: false, error: "", tasks: [] })
   readonly property var tasks: (card.state.tasks || []).slice(0, 5)
 
+  // Todoist priority palette: 4 = P1 red, 3 = P2 orange, 2 = P3 blue, 1 = none.
+  function priorityColor(p) {
+    var n = Number(p) || 1
+    if (n >= 4) return "#e44332"
+    if (n === 3) return "#eb8909"
+    if (n === 2) return "#246fe0"
+    return card.theme.subtleFg
+  }
+
   y: targetY
   width: parent ? parent.width : Style.space(380)
   implicitHeight: col.implicitHeight + Style.space(16)
@@ -33,7 +42,7 @@ BentoCard {
         if (card.state.error === "missing-token") return card.root.tr("todoist.noToken")
         return card.root.tr("todoist.error")
       }
-      onClicked: card.root.refreshTodoist()
+      onClicked: card.root.openTodoistApp()
     }
 
     Text {
@@ -137,6 +146,16 @@ BentoCard {
           font.family: card.theme.uiFontFamily
           font.pixelSize: Style.font.bodySmall
           elide: Text.ElideRight
+          Layout.alignment: Qt.AlignVCenter
+        }
+
+        Text {
+          visible: Number(modelData.priority || 1) > 1
+          textFormat: Text.PlainText
+          text: String.fromCodePoint(0xF023B)
+          color: card.priorityColor(modelData.priority)
+          font.family: card.theme.fontFamily
+          font.pixelSize: Style.font.caption
           Layout.alignment: Qt.AlignVCenter
         }
 

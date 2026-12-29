@@ -59,7 +59,7 @@ def list_tasks() -> dict:
     if not isinstance(results, list):
         results = data if isinstance(data, list) else []
     today = date.today().isoformat()
-    out = []
+    rows = []
     for task in results:
         if not isinstance(task, dict) or task.get("checked"):
             continue
@@ -76,7 +76,13 @@ def list_tasks() -> dict:
                 overdue = due_date < today
         if not due_date or due_date > today:
             continue
-        out.append({
+        day_order = task.get("day_order")
+        if not isinstance(day_order, int) or day_order < 0:
+            day_order = 10**9
+        child_order = task.get("child_order")
+        if not isinstance(child_order, int):
+            child_order = 0
+        item = {
             "id": str(task.get("id") or ""),
             "content": str(task.get("content") or ""),
             "due": due_date,
@@ -84,8 +90,19 @@ def list_tasks() -> dict:
             "overdue": overdue,
             "priority": int(task.get("priority") or 1),
             "projectId": str(task.get("project_id") or ""),
-        })
-    out.sort(key=lambda t: (t["due"], t["time"] or "99:99", -t["priority"], t["content"].lower()))
+        }
+        # Match the Todoist Today view: overdue first, then priority (P1 -> none),
+        # and within each priority the manual Today order (day_order).
+        sort_key = (
+            0 if overdue else 1,
+            -item["priority"],
+            day_order,
+            child_order,
+            item["content"].lower(),
+        )
+        rows.append((sort_key, item))
+    rows.sort(key=lambda pair: pair[0])
+    out = [item for _, item in rows]
     return {"ok": True, "error": "", "tasks": out[:20]}
 
 

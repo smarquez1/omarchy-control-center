@@ -646,26 +646,61 @@ Panel {
   property var todoistState: ({ ok: false, tasks: [], error: "" })
   property bool todoistBusy: false
   property bool todoistMutating: false
+  property bool todoistRefreshPending: false
+  property var todoistPendingClose: ({})
+  property string todoistActionTaskId: ""
+
+  function todoistClearPendingClose(id) {
+    var next = Object.assign({}, root.todoistPendingClose)
+    if (next[String(id)]) {
+      delete next[String(id)]
+      root.todoistPendingClose = next
+    }
+  }
 
   function refreshTodoist() {
-    if (todoistProc.running) return
+    if (todoistProc.running) {
+      root.todoistRefreshPending = true
+      return
+    }
+    root.todoistRefreshPending = false
     root.todoistBusy = true
     todoistProc.command = ["/usr/bin/python3", root.todoistScript, "list"]
     todoistProc.running = true
   }
 
+  function openTodoistApp() {
+    root.close()
+    Quickshell.execDetached(["omarchy-launch-or-focus-webapp", "todoist", "https://app.todoist.com"])
+  }
+
   function todoistAdd(text) {
     var t = String(text || "").trim()
     if (!t || todoistActionProc.running) return
+    root.todoistActionTaskId = ""
     root.todoistMutating = true
     todoistActionProc.command = ["/usr/bin/python3", root.todoistScript, "add", t]
     todoistActionProc.running = true
   }
 
   function todoistClose(taskId) {
-    if (!taskId || todoistActionProc.running) return
+    var id = String(taskId || "").trim()
+    if (!id || todoistActionProc.running) return
+    // Hide immediately, and keep it hidden across any in-flight list refresh
+    // until the server stops returning it. Restored if close fails.
+    var pending = Object.assign({}, root.todoistPendingClose)
+    pending[id] = true
+    root.todoistPendingClose = pending
+    var cur = root.todoistState || ({ ok: false, tasks: [], error: "" })
+    var tasks = Array.isArray(cur.tasks) ? cur.tasks : []
+    root.todoistState = {
+      ok: cur.ok !== false,
+      error: String(cur.error || ""),
+      tasks: tasks.filter(function(t) { return String(t && t.id) !== id })
+    }
+    root.todoistActionTaskId = id
     root.todoistMutating = true
-    todoistActionProc.command = ["/usr/bin/python3", root.todoistScript, "close", String(taskId)]
+    todoistActionProc.command = ["/usr/bin/python3", root.todoistScript, "close", id]
     todoistActionProc.running = true
   }
 
@@ -2971,10 +3006,32 @@ Panel {
       onStreamFinished: {
         try {
           var d = JSON.parse(String(text || "{}"))
+          var rawTasks = Array.isArray(d.tasks) ? d.tasks : []
+          var pending = root.todoistPendingClose || ({})
+          var filtered = []
+          for (var i = 0; i < rawTasks.length; i++) {
+            var task = rawTasks[i]
+            var tid = String(task && task.id || "")
+            if (pending[tid]) continue
+            filtered.push(task)
+          }
+          if (!!d.ok && Object.keys(pending).length > 0) {
+            var stillPending = Object.assign({}, pending)
+            for (var pid in pending) {
+              var present = false
+              for (var j = 0; j < rawTasks.length; j++) {
+                if (String(rawTasks[j] && rawTasks[j].id || "") === String(pid)) { present = true; break }
+              }
+              if (!present) delete stillPending[pid]
+            }
+            if (Object.keys(stillPending).length !== Object.keys(pending).length) {
+              root.todoistPendingClose = stillPending
+            }
+          }
           root.todoistState = {
             ok: !!d.ok,
             error: String(d.error || ""),
-            tasks: Array.isArray(d.tasks) ? d.tasks : []
+            tasks: filtered
           }
         } catch (e) {
           root.todoistState = ({ ok: false, error: "parse", tasks: [] })
@@ -2982,7 +3039,14 @@ Panel {
         root.todoistBusy = false
       }
     }
-    onRunningChanged: if (!running) root.todoistBusy = false
+    onRunningChanged: {
+      if (running) return
+      root.todoistBusy = false
+      if (root.todoistRefreshPending) {
+        root.todoistRefreshPending = false
+        root.refreshTodoist()
+      }
+    }
   }
 
   Process {
@@ -2990,14 +3054,20 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        var ok = true
         try {
           var d = JSON.parse(String(text || "{}"))
-          root.todoistActionFailed = !d.ok
-          root.todoistActionMsg = d.ok ? "" : String(d.error || "error")
+          ok = !!d.ok
+          root.todoistActionFailed = !ok
+          root.todoistActionMsg = ok ? "" : String(d.error || "error")
         } catch (e) {
+          ok = false
           root.todoistActionFailed = true
           root.todoistActionMsg = "error"
         }
+        var actionId = root.todoistActionTaskId
+        root.todoistActionTaskId = ""
+        if (actionId !== "" && !ok) root.todoistClearPendingClose(actionId)
         root.todoistMutating = false
         root.refreshTodoist()
         todoistFeedbackTimer.restart()

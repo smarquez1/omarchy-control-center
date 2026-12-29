@@ -2180,6 +2180,7 @@ Panel {
     return list
   }
   readonly property bool hasMedia: mprisPlayers.length > 0
+  property string selectedMprisKey: ""
   function singleLineText(s) {
     return String(s || "").replace(/\s+/g, " ").trim()
   }
@@ -2195,6 +2196,34 @@ Panel {
   function mprisPlayerKey(p) {
     if (!p) return ""
     return String(p.dbusName || p.uniqueId || p.desktopEntry || p.identity || "")
+  }
+
+  readonly property var selectedMediaPlayer: {
+    var list = root.mprisPlayers || []
+    if (list.length === 0) return null
+    var want = String(root.selectedMprisKey || "")
+    if (want !== "") {
+      for (var i = 0; i < list.length; i++) {
+        if (root.mprisPlayerKey(list[i]) === want) return list[i]
+      }
+    }
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].isPlaying) return list[j]
+    }
+    return list[0]
+  }
+
+  readonly property var mediaPlayerChoices: {
+    var list = root.mprisPlayers || []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i]
+      var key = root.mprisPlayerKey(p)
+      if (key === "") continue
+      var label = root.singleLineText(p.identity || p.desktopEntry || p.dbusName || root.tr("media.player"))
+      out.push({ label: label || root.tr("media.player"), value: key })
+    }
+    return out
   }
 
   readonly property var mprisPlayingKeyList: {
@@ -4282,6 +4311,17 @@ Panel {
               anchors.right: parent.right
               spacing: Style.space(8)
 
+              SegmentedPills {
+                visible: root.mediaPlayerChoices.length > 1
+                theme: themeTokens
+                width: parent.width
+                items: root.mediaPlayerChoices
+                currentValue: root.selectedMediaPlayer ? root.mprisPlayerKey(root.selectedMediaPlayer) : ""
+                onSelected: function(index, value, item) {
+                  root.selectedMprisKey = String(value)
+                }
+              }
+
               Repeater {
                 model: Mpris.players
 
@@ -4290,6 +4330,7 @@ Panel {
                   required property var modelData
                   readonly property var player: modelData
                   readonly property bool shown: !!(player && (player.trackTitle || player.trackArtist || player.isPlaying || player.canPlay))
+                  readonly property bool selected: !!(root.selectedMediaPlayer && root.mprisPlayerKey(player) === root.mprisPlayerKey(root.selectedMediaPlayer))
                   readonly property bool playing: !!(player && player.isPlaying)
                   readonly property string appName: player ? root.singleLineText(player.identity || player.desktopEntry) : ""
                   readonly property string title: {
@@ -4308,13 +4349,13 @@ Panel {
                   property real position: 0
                   readonly property real progress: playerLength > 0 ? Math.max(0, Math.min(1, position / playerLength)) : 0
 
-                  visible: shown
+                  visible: shown && selected
                   width: mediaColumn.width
-                  height: shown ? Style.space(playerLength > 0 ? 52 : 46) : 0
+                  height: (shown && selected) ? Style.space(playerLength > 0 ? 52 : 46) : 0
 
                   Timer {
                     interval: 1000
-                    running: root.opened && playerRow.shown && playerRow.playerLength > 0 && !!(playerRow.player && playerRow.player.positionSupported)
+                    running: root.opened && playerRow.shown && playerRow.selected && playerRow.playerLength > 0 && !!(playerRow.player && playerRow.player.positionSupported)
                     repeat: true
                     triggeredOnStart: true
                     onTriggered: {

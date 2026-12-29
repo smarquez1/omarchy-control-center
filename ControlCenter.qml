@@ -218,7 +218,7 @@ Panel {
       tiles: {
         wifi: true,
         bluetooth: true,
-        localsend: true,
+        localsend: false,
         dnd: true,
         nightlight: true,
         stayawake: true,
@@ -2384,7 +2384,6 @@ Panel {
     refreshMonitor()
     refreshToggles()
     refreshNetStatusOnly()
-    refreshLocalSend()
     resolveVolumeSink()
     root.refreshUpdates(false)
   }
@@ -3593,7 +3592,6 @@ Panel {
           var t = String(event.text || "").toLowerCase()
           if (t === "w") { root.navigateTo("wifi"); event.accepted = true }
           else if (t === "b") { root.navigateTo("bluetooth"); event.accepted = true }
-          else if (t === "l") { root.navigateTo("localsend"); event.accepted = true }
           else if (t === "s") { root.navigateTo("system"); event.accepted = true }
           else if (t === "d") { root.navigateTo("display"); event.accepted = true }
           else if (t === "a") { root.navigateTo("audio"); event.accepted = true }
@@ -3736,7 +3734,7 @@ Panel {
           function sectionShown(key) {
             if (!root.isSectionEnabled(key)) return false
             if (key === "bento") {
-              return root.tileVisible("wifi") || root.tileVisible("bluetooth") || root.tileVisible("localsend")
+              return root.tileVisible("wifi") || root.tileVisible("bluetooth")
                   || root.tileVisible("dnd") || root.tileVisible("nightlight") || root.tileVisible("stayawake")
             }
             if (key === "media") {

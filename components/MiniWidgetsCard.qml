@@ -31,7 +31,7 @@ BentoCard {
       width: parent.width - Style.space(4)
       anchors.horizontalCenter: parent.horizontalCenter
       spacing: Style.space(6)
-      readonly property real tileW: Math.floor((width - spacing * 2) / 3)
+      readonly property real tileW: Math.floor((width - spacing) / 2)
 
       Rectangle {
         width: parent.tileW
@@ -88,37 +88,6 @@ BentoCard {
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
             text: card.root.tr("mini.uptime")
-            color: card.theme.dimFg
-            font.family: card.theme.uiFontFamily
-            font.pixelSize: Style.font.caption - 1
-          }
-        }
-      }
-
-      Rectangle {
-        width: parent.tileW
-        height: Style.space(52)
-        radius: Math.min(card.theme.radius, Style.space(4))
-        color: Qt.rgba(card.theme.fg.r, card.theme.fg.g, card.theme.fg.b, 0.04)
-        border.width: 1
-        border.color: card.theme.cardBorder
-
-        Column {
-          anchors.centerIn: parent
-          spacing: Style.space(2)
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: card.root.lsRunning ? String(card.root.lsPeers.length) : "—"
-            color: card.root.lsRunning ? card.theme.accent : card.theme.fg
-            font.family: card.theme.fontFamily
-            font.pixelSize: Style.font.title
-            font.weight: Font.DemiBold
-          }
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: card.root.tr("mini.localsend")
             color: card.theme.dimFg
             font.family: card.theme.uiFontFamily
             font.pixelSize: Style.font.caption - 1

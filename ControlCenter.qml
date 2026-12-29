@@ -4312,17 +4312,18 @@ Panel {
             y: mainColumn.sectionY("display")
             theme: themeTokens
             width: parent.width
-            implicitHeight: displayCardCol.implicitHeight + Style.space(16)
-            padding: Style.space(8)
+            implicitHeight: displayCardCol.implicitHeight + padding * 2
+            padding: Style.space(3)
             Behavior on y { enabled: mainColumn.layoutAnimReady; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
             Column {
               id: displayCardCol
               width: parent.width
-              spacing: Style.space(6)
+              spacing: Style.space(1)
 
               CardHeader {
                 theme: themeTokens
+                height: Style.space(16)
                 title: root.tr("display.header")
                 summary: root.displayCardSummary
                 onClicked: root.navigateTo("display")
@@ -4337,7 +4338,7 @@ Panel {
                   id: sunBadge
                   theme: themeTokens
                   anchors.verticalCenter: parent.verticalCenter
-                  size: Style.space(28)
+                  size: Style.space(16)
                   iconText: "󰃟"
                   active: root.brightnessPercent >= 50
                   onClicked: root.setBrightness(root.brightnessPercent >= 75 ? 35 : 100)
@@ -4348,6 +4349,7 @@ Panel {
                   bar: root.bar
                   width: parent.width - sunBadge.width - parent.spacing
                   anchors.verticalCenter: parent.verticalCenter
+                  implicitHeight: Style.space(16)
                   minimum: 1
                   maximum: 100
                   step: 5
@@ -4366,17 +4368,18 @@ Panel {
             y: mainColumn.sectionY("sound")
             theme: themeTokens
             width: parent.width
-            implicitHeight: soundCardCol.implicitHeight + Style.space(16)
-            padding: Style.space(8)
+            implicitHeight: soundCardCol.implicitHeight + padding * 2
+            padding: Style.space(3)
             Behavior on y { enabled: mainColumn.layoutAnimReady; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
             Column {
               id: soundCardCol
               width: parent.width
-              spacing: Style.space(6)
+              spacing: Style.space(1)
 
               CardHeader {
                 theme: themeTokens
+                height: Style.space(16)
                 title: root.tr("sound.header")
                 summary: root.activeSinkLabel + " · "
                   + (root.outputMuted ? root.tr("common.off") : Math.round((volumeSlider.dragging ? volumeSlider.liveValue : root.outputVolume) * 100) + "%")
@@ -4393,7 +4396,7 @@ Panel {
                   id: volBadge
                   theme: themeTokens
                   anchors.verticalCenter: parent.verticalCenter
-                  size: Style.space(28)
+                  size: Style.space(16)
                   iconText: root.outputIcon(volumeSlider.dragging ? volumeSlider.liveValue : root.outputVolume)
                   active: !root.outputMuted && root.outputVolume > 0
                   onClicked: root.toggleOutputMute()
@@ -4404,6 +4407,7 @@ Panel {
                   bar: root.bar
                   width: parent.width - volBadge.width - parent.spacing - (parent.showMicBtn ? (micMuteBadge.width + parent.spacing) : 0)
                   anchors.verticalCenter: parent.verticalCenter
+                  implicitHeight: Style.space(16)
                   minimum: 0
                   maximum: 1
                   step: 0.05
@@ -4417,7 +4421,7 @@ Panel {
                   visible: parent.showMicBtn
                   theme: themeTokens
                   anchors.verticalCenter: parent.verticalCenter
-                  size: Style.space(28)
+                  size: Style.space(16)
                   iconText: root.inputMuted ? "󰍭" : "󰍬"
                   active: !root.inputMuted
                   urgent: root.inputMuted

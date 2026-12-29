@@ -816,6 +816,8 @@ Panel {
   property double headsetUpdatedAt: 0
   property string headsetActionMessage: ""
   property bool headsetActionError: false
+  property var pendingHeadsetCommand: null
+  property bool lastHeadsetActionOk: true
   property int batteryTick: 0
   property var wave3SyncState: ({ available: false, card: -1, numid: -1, sources: [], primary: "", muted: false })
 
@@ -835,7 +837,7 @@ Panel {
         label: "Sony WH-1000XM5", tool: null, available: false, paired: false, connected: false,
         address: "", name: "Sony WH-1000XM5", battery: -1, batteryParts: [], noiseMode: "",
         noiseModes: ["anc", "ambient", "off"], ambientLevel: null, speakToChat: null, dsee: null,
-        eqPreset: "", eqPresets: ["off", "rock", "pop", "jazz", "bright", "bass"], capabilities: {}, error: ""
+        eqPreset: "", eqPresets: ["off", "bright", "excited", "mellow", "relaxed", "vocal", "bass", "speech", "custom", "user_1", "user_2"], eqBands: [], clearBass: null, capabilities: {}, error: ""
       }
     }
     if (target === "airpods") {
@@ -843,14 +845,14 @@ Panel {
         label: "AirPods Pro 3", tool: null, available: false, paired: false, connected: false,
         address: "", name: "AirPods Pro 3", battery: -1, batteryParts: [], noiseMode: "",
         noiseModes: ["anc", "adaptive", "transparency", "off"], ambientLevel: null, speakToChat: null, dsee: null,
-        eqPreset: "", eqPresets: [], capabilities: {}, error: ""
+        eqPreset: "", eqPresets: [], eqBands: [], clearBass: null, capabilities: {}, error: ""
       }
     }
     return {
       label: "CMF Buds 2 Pro", tool: null, available: false, paired: false, connected: false,
       address: "", name: "CMF Buds 2 Pro", battery: -1, batteryParts: [], noiseMode: "",
       noiseModes: ["high", "mid", "low", "adaptive", "transparency", "off"], ambientLevel: null, speakToChat: null, dsee: null,
-      eqPreset: "", eqPresets: ["dirac", "pop", "rock", "classical", "electronic", "vocals", "custom"], capabilities: {}, error: ""
+      eqPreset: "", eqPresets: ["dirac", "pop", "rock", "classical", "electronic", "vocals", "custom"], eqBands: [], clearBass: null, capabilities: {}, error: ""
     }
   }
 
@@ -877,6 +879,9 @@ Panel {
   function eqPresetLabel(preset) {
     var p = String(preset || "")
     if (!p) return ""
+    if (p === "custom") return "Manual"
+    if (p === "user_1") return "Custom 1"
+    if (p === "user_2") return "Custom 2"
     return p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ")
   }
 
@@ -901,9 +906,7 @@ Panel {
     var bt = []
     if (root.btGroups) {
       var conn = root.btGroups.connected || []
-      var pair = root.btGroups.paired || []
       for (var ci = 0; ci < conn.length; ci++) bt.push(conn[ci])
-      for (var pi = 0; pi < pair.length; pi++) bt.push(pair[pi])
     }
     for (var i = 0; i < bt.length; i++) {
       var r = bt[i]
@@ -930,13 +933,15 @@ Panel {
         if (targets[ti].key === tf) { glyph = targets[ti].glyph; break }
       }
       rows.push({
-        key: r.address, name: r.name, glyph: glyph, percent: pct, connected: !!r.connected,
-        kind: "bluetooth", target: tf, status: r.connected ? root.tr("common.connected") : root.tr("devices.disconnected")
+        key: r.address, name: r.name, glyph: glyph, percent: pct, connected: true,
+        kind: "bluetooth", target: tf, status: root.tr("common.connected")
       })
     }
     for (var k = 0; k < upList.length; k++) {
       var d = upList[k]
-      if (!d || d.isLaptopBattery || d === UPower.displayDevice) continue
+      if (!d || d.isLaptopBattery || d === UPower.displayDevice || !d.isPresent) continue
+      var nativePath = String(d.nativePath || "")
+      if (nativePath.indexOf("/org/bluez/") >= 0) continue
       var model = String(d.model || "").trim()
       if (!model) continue
       var upct = Number(d.percentage)
@@ -949,8 +954,8 @@ Panel {
       var pct2 = Math.round(upct <= 1 && upct > 0 ? upct * 100 : upct)
       rows.push({
         key: "up:" + String(d.nativePath || model), name: model, glyph: root.batteryGlyph(pct2, false), percent: pct2,
-        connected: !!d.isPresent, kind: "upower", target: root.targetKeyForName(model),
-        status: d.isPresent ? root.tr("common.connected") : root.tr("devices.disconnected")
+        connected: true, kind: "upower", target: root.targetKeyForName(model),
+        status: root.tr("common.connected")
       })
     }
     for (var t = 0; t < targets.length; t++) {
@@ -959,32 +964,64 @@ Panel {
       for (var ri = 0; ri < rows.length; ri++) {
         if (rows[ri].target === tg.key) { found = true; break }
       }
-      if (!found) {
-        rows.push({
-          key: "target:" + tg.key, name: tg.name, glyph: tg.glyph, percent: -1,
-          connected: false, kind: "target", target: tg.key, status: root.tr("devices.notPaired")
-        })
-      }
+      if (found) continue
+      var hs = root.headsetState ? root.headsetState[tg.key] : null
+      if (!hs || !hs.connected) continue
+      var hb = (hs.battery !== undefined && Number(hs.battery) >= 0) ? Math.round(Number(hs.battery)) : -1
+      rows.push({
+        key: "target:" + tg.key, name: hs.name && hs.name !== "" ? hs.name : tg.name, glyph: tg.glyph,
+        percent: hb, connected: true, kind: "target", target: tg.key, status: root.tr("common.connected")
+      })
     }
     return rows
   }
+
+  readonly property int connectedDeviceCount: deviceBatteryRows.length + (wave3SyncState.available ? 1 : 0)
 
   function refreshWave3State() {
     if (!wave3SyncProc.running) wave3SyncProc.running = true
   }
 
   function refreshHeadsetState(force) {
-    if (headsetProc.running) return
-    if (!force && root.headsetUpdatedAt > 0 && Date.now() - root.headsetUpdatedAt < 15000) return
+    if (headsetProc.running || headsetActionProc.running || root.pendingHeadsetCommand) return
+    if (!force && root.headsetUpdatedAt > 0 && Date.now() - root.headsetUpdatedAt < 60000) return
     root.headsetBusy = true
     headsetProc.command = ["/usr/bin/python3", root.headsetScript, "probe"]
     headsetProc.running = true
   }
 
-  function setHeadsetCommand(target, key, value) {
-    if (headsetActionProc.running) return
-    headsetActionProc.command = ["/usr/bin/python3", root.headsetScript, "set", String(target), String(key), String(value)]
+  function applyHeadsetLocal(target, key, value) {
+    var cur = root.headsetState ? Object.assign({}, root.headsetState) : {}
+    var info = cur[target] ? Object.assign({}, cur[target]) : {}
+    var v = String(value || "").toLowerCase()
+    if (key === "noise") info.noiseMode = v
+    else if (key === "eq") info.eqPreset = v
+    else if (key === "ambient-level") {
+      var n = Number(value)
+      if (!isNaN(n)) info.ambientLevel = n
+    } else if (key === "speak-to-chat") info.speakToChat = v === "on"
+    else if (key === "dsee") info.dsee = v === "on"
+    else return
+    cur[target] = info
+    root.headsetState = cur
+  }
+
+  function startHeadsetAction(cmd) {
+    root.lastHeadsetActionOk = true
+    root.pendingHeadsetCommand = null
+    headsetActionProc.command = ["/usr/bin/python3", root.headsetScript, "set", cmd.target, cmd.key, cmd.value]
     headsetActionProc.running = true
+  }
+
+  function setHeadsetCommand(target, key, value) {
+    if (!target) return
+    var cmd = { target: String(target), key: String(key), value: String(value) }
+    root.applyHeadsetLocal(cmd.target, cmd.key, cmd.value)
+    if (headsetActionProc.running) {
+      root.pendingHeadsetCommand = cmd
+      return
+    }
+    root.startHeadsetAction(cmd)
   }
 
   readonly property var visibleQuickActions: {
@@ -3279,10 +3316,13 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        try {
-          var d = JSON.parse(String(text || "{}"))
-          if (d && typeof d === "object") root.headsetState = d
-        } catch (e) {}
+        var actionBusy = headsetActionProc.running || !!root.pendingHeadsetCommand
+        if (!actionBusy) {
+          try {
+            var d = JSON.parse(String(text || "{}"))
+            if (d && typeof d === "object") root.headsetState = d
+          } catch (e) {}
+        }
         root.headsetBusy = false
         root.headsetUpdatedAt = Date.now()
       }
@@ -3304,13 +3344,25 @@ Panel {
         } catch (e) {
           msg = "error"
         }
+        root.lastHeadsetActionOk = ok
         root.headsetActionError = !ok
         root.headsetActionMessage = msg
+        if (ok) root.headsetUpdatedAt = Date.now()
         headsetFeedbackTimer.restart()
+      }
+    }
+    onRunningChanged: {
+      if (running) return
+      root.headsetBusy = false
+      if (root.lastHeadsetActionOk && root.pendingHeadsetCommand) {
+        var next = root.pendingHeadsetCommand
+        root.pendingHeadsetCommand = null
+        root.startHeadsetAction(next)
+      } else if (!root.lastHeadsetActionOk) {
+        root.pendingHeadsetCommand = null
         root.refreshHeadsetState(true)
       }
     }
-    onRunningChanged: if (!running) root.headsetBusy = false
   }
 
   Timer {

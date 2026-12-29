@@ -11,12 +11,14 @@ Output is a single normalized JSON document so the QML UI never parses CLI text.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 HOME = Path.home()
@@ -34,7 +36,7 @@ TARGETS = {
         "label": "Sony WH-1000XM5",
         "match": ("wh-1000xm", "wf-1000xm", "wh-", "wf-", "sony"),
         "noiseModes": ["anc", "ambient", "off"],
-        "eqPresets": ["off", "rock", "pop", "jazz", "bright", "bass", "excited", "mellow", "vocal"],
+        "eqPresets": ["off", "bright", "excited", "mellow", "relaxed", "vocal", "bass", "speech", "custom", "user_1", "user_2"],
     },
     "airpods": {
         "label": "AirPods Pro 3",
@@ -71,6 +73,18 @@ def run(cmd: list[str], timeout: float = 3.0) -> tuple[int, str, str]:
 
 def which(name: str) -> str | None:
     return shutil.which(name)
+
+
+@contextmanager
+def nothingctl_lock():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    path = os.path.join(runtime, f"nothingctl-{os.getuid()}.lock")
+    with open(path, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def parse_bt_devices() -> list[dict]:
@@ -267,6 +281,10 @@ def probe_sony(device: dict | None) -> dict:
             info["eqPreset"] = str(eq["preset"]).lower()
         if eq.get("available_presets"):
             info["eqPresets"] = [str(x).lower() for x in eq["available_presets"]]
+        if isinstance(eq.get("bands"), list):
+            info["eqBands"] = [int(b) for b in eq["bands"] if isinstance(b, (int, float))]
+        if eq.get("clear_bass") is not None:
+            info["clearBass"] = int(eq["clear_bass"])
         if not info["noiseModes"] and caps.get("ambient_sound"):
             info["noiseModes"] = ["anc", "ambient", "off"]
         return info
@@ -372,7 +390,8 @@ def probe_cmf(device: dict | None) -> dict:
         if code == 0 and out.strip():
             info["eqPreset"] = out.strip().splitlines()[-1].strip().lower()
     elif tool_name == "nothingctl":
-        code, out, err = run(["nothingctl", "status", "--json"], timeout=5.0)
+        with nothingctl_lock():
+            code, out, err = run(["nothingctl", "status", "--json"], timeout=10.0)
         data = None
         if code == 0 and out.strip():
             try:
@@ -540,7 +559,11 @@ def set_command(target: str, key: str, value: str) -> dict:
                 args = [tool, "eq", value]
             else:
                 return fail("unsupported command")
-        code, out, err = run(args, timeout=6.0)
+        if tool_name == "nothingctl":
+            with nothingctl_lock():
+                code, out, err = run(args, timeout=15.0)
+        else:
+            code, out, err = run(args, timeout=6.0)
         if code != 0:
             return fail(err or out or "command failed")
         return ok(out, err)

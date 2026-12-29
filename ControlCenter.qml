@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -3497,32 +3496,32 @@ Panel {
   implicitWidth: barButton.implicitWidth
   implicitHeight: barButton.implicitHeight
 
-  // --- Top Bar Button ---
-  BarIconButton {
+  // --- Top Bar Button (24h clock label) ---
+  property string barTime: Qt.formatDateTime(new Date(), "HH:mm")
+
+  function updateBarTime() {
+    var now = new Date()
+    root.barTime = Qt.formatDateTime(now, "HH:mm")
+    barClockTimer.interval = Math.max(100, (60 - now.getSeconds()) * 1000 - now.getMilliseconds())
+    barClockTimer.restart()
+  }
+
+  Timer {
+    id: barClockTimer
+    repeat: false
+    onTriggered: root.updateBarTime()
+  }
+
+  Component.onCompleted: updateBarTime()
+
+  WidgetButton {
     id: barButton
     anchors.fill: parent
     bar: root.bar
+    text: root.barTime
+    labelVisible: true
+    centerFigures: true
     tooltipText: ""
-
-    iconComponent: Component {
-      Shape {
-        id: switchGlyph
-        width: 16
-        height: 12
-        antialiasing: true
-        layer.enabled: true
-        layer.samples: 4
-
-        ShapePath {
-          fillColor: barButton.foreground
-          strokeWidth: 0
-          fillRule: ShapePath.OddEvenFill
-          PathSvg {
-            path: "M0 0h16v12H0V0ZM1 1v4h9V1H1Zm5 6v4h9V7H6Z"
-          }
-        }
-      }
-    }
 
     onPressed: function(b) {
       if (b === Qt.RightButton) {

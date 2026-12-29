@@ -3793,218 +3793,80 @@ Panel {
 
           implicitHeight: sectionsTotalHeight + (sectionsTotalHeight > 0 ? Style.space(6) : 0) + editControlsStrip.implicitHeight
 
-          // --- ROW 1: Connectivity Left | Focus + NightLight/StayAwake Right ---
-          Row {
+          // --- COMPACT QUICK SETTINGS ---
+          Grid {
             id: topBentoRow
-            readonly property bool hasConn: root.tileVisible("wifi") || root.tileVisible("bluetooth") || root.tileVisible("localsend")
+            readonly property bool hasConn: root.tileVisible("wifi") || root.tileVisible("bluetooth")
             readonly property bool hasFocus: root.tileVisible("dnd") || root.tileVisible("nightlight") || root.tileVisible("stayawake")
+            readonly property real tileWidth: Math.floor((width - columnSpacing) / 2)
             visible: root.isSectionEnabled("bento") && (hasConn || hasFocus)
             y: mainColumn.sectionY("bento")
             width: parent.width
-            height: bentoHeight
-            spacing: Style.space(10)
-            readonly property real colWidth: (hasConn && hasFocus) ? Math.floor((width - spacing) / 2) : width
-            readonly property int bentoHeight: Style.space(184)
+            height: implicitHeight
+            columns: 2
+            rowSpacing: Style.space(8)
+            columnSpacing: Style.space(8)
             Behavior on y { enabled: mainColumn.layoutAnimReady; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
-            BentoCard {
-              visible: topBentoRow.hasConn
+            QuickTile {
+              visible: root.tileVisible("wifi")
               theme: themeTokens
-              width: topBentoRow.colWidth
-              height: topBentoRow.bentoHeight
-              padding: Style.space(10)
-
-              Column {
-                anchors.fill: parent
-                spacing: Style.space(6)
-                readonly property int visCount: (root.tileVisible("wifi") ? 1 : 0) + (root.tileVisible("bluetooth") ? 1 : 0) + (root.tileVisible("localsend") ? 1 : 0)
-                readonly property real rowH: Math.floor((height - spacing * Math.max(0, visCount - 1)) / Math.max(1, visCount))
-
-                ConnectivityRow {
-                  visible: root.tileVisible("wifi")
-                  theme: themeTokens
-                  width: parent.width
-                  height: parent.rowH
-                  iconText: root.wifiCardGlyph
-                  title: root.wifiCardTitle
-                  subtitle: root.wifiSubtitle
-                  active: root.wifiEnabled || root.isEthernetActive || root.vpnActive
-                  onIconClicked: root.toggleWifi()
-                  onRowClicked: root.navigateTo("wifi")
-                }
-
-                ConnectivityRow {
-                  visible: root.tileVisible("bluetooth")
-                  theme: themeTokens
-                  width: parent.width
-                  height: parent.rowH
-                  iconText: !root.btEnabled ? "󰂲" : (root.btConnected.length > 0 ? "󰂱" : "󰂯")
-                  title: "Bluetooth"
-                  subtitle: root.btSubtitle
-                  active: root.btEnabled
-                  onIconClicked: root.toggleBluetooth()
-                  onRowClicked: root.navigateTo("bluetooth")
-                }
-
-                ConnectivityRow {
-                  visible: root.tileVisible("localsend")
-                  theme: themeTokens
-                  width: parent.width
-                  height: parent.rowH
-                  iconSource: Qt.resolvedUrl("localsend-symbolic.svg")
-                  title: root.tr("ls.title")
-                  subtitle: root.lsSubtitle
-                  active: root.lsRunning
-                  onIconClicked: root.toggleLocalSend()
-                  onRowClicked: root.navigateTo("localsend")
-                }
-              }
+              width: topBentoRow.tileWidth
+              iconText: root.wifiCardGlyph
+              title: root.wifiCardTitle
+              subtitle: root.wifiSubtitle
+              active: root.wifiEnabled || root.isEthernetActive || root.vpnActive
+              iconInteractive: true
+              hasChevron: true
+              onIconClicked: root.toggleWifi()
+              onClicked: root.navigateTo("wifi")
             }
 
-            Column {
-              visible: topBentoRow.hasFocus
-              width: topBentoRow.colWidth
-              height: topBentoRow.bentoHeight
-              spacing: Style.space(10)
-              readonly property bool hasDnd: root.tileVisible("dnd")
-              readonly property bool hasBottomModes: root.tileVisible("nightlight") || root.tileVisible("stayawake")
-              readonly property int halfHeight: Math.floor((height - spacing) / 2)
+            QuickTile {
+              visible: root.tileVisible("bluetooth")
+              theme: themeTokens
+              width: topBentoRow.tileWidth
+              iconText: !root.btEnabled ? "󰂲" : (root.btConnected.length > 0 ? "󰂱" : "󰂯")
+              title: "Bluetooth"
+              subtitle: root.btSubtitle
+              active: root.btEnabled
+              iconInteractive: true
+              hasChevron: true
+              onIconClicked: root.toggleBluetooth()
+              onClicked: root.navigateTo("bluetooth")
+            }
 
-              BentoCard {
-                visible: parent.hasDnd
-                theme: themeTokens
-                width: parent.width
-                height: parent.hasBottomModes ? parent.halfHeight : parent.height
-                active: root.dndEnabled
-                clickable: true
-                onClicked: root.toggleDnd()
+            QuickTile {
+              visible: root.tileVisible("dnd")
+              theme: themeTokens
+              width: topBentoRow.tileWidth
+              iconText: root.dndEnabled ? "󰂛" : "󰂚"
+              title: root.tr("dnd.title")
+              subtitle: root.dndEnabled ? root.tr("dnd.enabled") : root.tr("common.off")
+              active: root.dndEnabled
+              onClicked: root.toggleDnd()
+            }
 
-                Row {
-                  anchors.fill: parent
-                  anchors.leftMargin: Style.space(12)
-                  anchors.rightMargin: Style.space(12)
-                  spacing: Style.space(10)
+            QuickTile {
+              visible: root.tileVisible("nightlight")
+              theme: themeTokens
+              width: topBentoRow.tileWidth
+              iconText: "󰔎"
+              title: root.tr("nightlight.title")
+              subtitle: root.nightlightEnabled ? root.tr("common.on") : root.tr("common.off")
+              active: root.nightlightEnabled
+              onClicked: root.toggleNightlight()
+            }
 
-                  IconBadge {
-                    theme: themeTokens
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: Style.space(34)
-                    iconText: root.dndEnabled ? "󰂛" : "󰂚"
-                    active: root.dndEnabled
-                    interactive: false
-                  }
-
-                  Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Style.space(44)
-                    spacing: Style.space(1)
-
-                    Text {
-                      width: parent.width
-                      textFormat: Text.PlainText
-                      text: root.tr("dnd.title")
-                      color: themeTokens.fg
-                      font.family: themeTokens.uiFontFamily
-                      font.pixelSize: Style.font.bodySmall
-                      font.weight: Font.DemiBold
-                      elide: Text.ElideRight
-                    }
-
-                    Text {
-                      width: parent.width
-                      textFormat: Text.PlainText
-                      text: root.dndEnabled ? root.tr("dnd.enabled") : root.tr("common.off")
-                      color: root.dndEnabled ? themeTokens.accent : themeTokens.dimFg
-                      font.family: themeTokens.uiFontFamily
-                      font.pixelSize: Style.font.caption
-                      elide: Text.ElideRight
-                    }
-                  }
-                }
-              }
-
-              Row {
-                visible: parent.hasBottomModes
-                width: parent.width
-                height: parent.hasDnd ? parent.halfHeight : parent.height
-                spacing: Style.space(10)
-                readonly property bool bothModes: root.tileVisible("nightlight") && root.tileVisible("stayawake")
-                readonly property real miniWidth: bothModes ? Math.floor((width - spacing) / 2) : width
-
-                BentoCard {
-                  visible: root.tileVisible("nightlight")
-                  theme: themeTokens
-                  width: parent.miniWidth
-                  height: parent.height
-                  active: root.nightlightEnabled
-                  clickable: true
-                  onClicked: root.toggleNightlight()
-
-                  Column {
-                    anchors.centerIn: parent
-                    width: parent.width - Style.space(10)
-                    spacing: Style.space(6)
-
-                    IconBadge {
-                      theme: themeTokens
-                      anchors.horizontalCenter: parent.horizontalCenter
-                      size: Style.space(30)
-                      iconText: "󰔎"
-                      active: root.nightlightEnabled
-                      interactive: false
-                    }
-
-                    Text {
-                      width: parent.width
-                      horizontalAlignment: Text.AlignHCenter
-                      textFormat: Text.PlainText
-                      text: root.tr("nightlight.title")
-                      color: themeTokens.fg
-                      font.family: themeTokens.uiFontFamily
-                      font.pixelSize: Style.font.caption
-                      font.weight: Font.Medium
-                      elide: Text.ElideRight
-                    }
-                  }
-                }
-
-                BentoCard {
-                  visible: root.tileVisible("stayawake")
-                  theme: themeTokens
-                  width: parent.miniWidth
-                  height: parent.height
-                  active: root.stayAwake
-                  clickable: true
-                  onClicked: root.toggleStayAwake()
-
-                  Column {
-                    anchors.centerIn: parent
-                    width: parent.width - Style.space(10)
-                    spacing: Style.space(6)
-
-                    IconBadge {
-                      theme: themeTokens
-                      anchors.horizontalCenter: parent.horizontalCenter
-                      size: Style.space(30)
-                      iconText: "󰅶"
-                      active: root.stayAwake
-                      interactive: false
-                    }
-
-                    Text {
-                      width: parent.width
-                      horizontalAlignment: Text.AlignHCenter
-                      textFormat: Text.PlainText
-                      text: root.tr("stayAwake.title")
-                      color: themeTokens.fg
-                      font.family: themeTokens.uiFontFamily
-                      font.pixelSize: Style.font.caption
-                      font.weight: Font.Medium
-                      elide: Text.ElideRight
-                    }
-                  }
-                }
-              }
+            QuickTile {
+              visible: root.tileVisible("stayawake")
+              theme: themeTokens
+              width: topBentoRow.tileWidth
+              iconText: "󰅶"
+              title: root.tr("stayAwake.title")
+              subtitle: root.stayAwake ? root.tr("common.on") : root.tr("common.off")
+              active: root.stayAwake
+              onClicked: root.toggleStayAwake()
             }
           }
 
@@ -4785,55 +4647,30 @@ Panel {
             layoutAnimReady: mainColumn.layoutAnimReady
           }
 
-          // --- ROW 6: Quick Actions Footer Strip ---
-          Row {
+          // --- COMPACT QUICK ACTIONS ---
+          Grid {
             id: footerActionsRow
+            readonly property real tileWidth: Math.floor((width - columnSpacing) / 2)
             visible: root.isSectionEnabled("actions") && root.visibleQuickActions.length > 0
             y: mainColumn.sectionY("actions")
             width: parent.width
-            height: Style.space(48)
-            spacing: Style.space(8)
-            readonly property int actionCount: Math.max(1, root.visibleQuickActions.length)
-            readonly property real actionW: Math.floor((width - spacing * (actionCount - 1)) / actionCount)
+            height: implicitHeight
+            columns: 2
+            rowSpacing: Style.space(8)
+            columnSpacing: Style.space(8)
             Behavior on y { enabled: mainColumn.layoutAnimReady; NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
             Repeater {
               model: root.visibleQuickActions
-              delegate: BentoCard {
+              delegate: QuickTile {
                 required property var modelData
                 theme: themeTokens
-                width: footerActionsRow.actionW
-                height: Style.space(48)
-                clickable: true
+                width: footerActionsRow.tileWidth
+                iconText: modelData.icon
+                title: modelData.label
                 onClicked: {
                   root.close()
                   Quickshell.execDetached(modelData.cmd)
-                }
-
-                Column {
-                  anchors.centerIn: parent
-                  width: parent.width - Style.space(8)
-                  spacing: Style.space(3)
-
-                  Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    textFormat: Text.PlainText
-                    text: modelData.icon
-                    color: themeTokens.fg
-                    font.family: themeTokens.fontFamily
-                    font.pixelSize: Style.font.title
-                  }
-
-                  Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    textFormat: Text.PlainText
-                    text: modelData.label
-                    color: themeTokens.dimFg
-                    font.family: themeTokens.uiFontFamily
-                    font.pixelSize: Style.font.caption
-                    elide: Text.ElideRight
-                  }
                 }
               }
             }

@@ -3470,6 +3470,30 @@ Panel {
 
   // --- Top Bar Button (24h clock label) ---
   property string barTime: Qt.formatDateTime(new Date(), "HH:mm")
+  property bool recording: false
+
+  function refreshRecordingStatus() {
+    if (recordingProbeProc.running) return
+    recordingProbeProc.running = true
+  }
+
+  Process {
+    id: recordingProbeProc
+    command: ["omarchy-capture-screenrecording", "--status"]
+    stdout: StdioCollector { waitForEnd: true }
+    onExited: function(exitCode) {
+      root.recording = exitCode === 0
+    }
+  }
+
+  Timer {
+    id: recordingProbeTimer
+    interval: 2000
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.refreshRecordingStatus()
+  }
 
   function updateBarTime() {
     var now = new Date()
@@ -3507,19 +3531,27 @@ Panel {
     }
   }
 
-  // Activity badge on the bar icon: timer running or updates pending.
+  // Activity badge on the bar icon: recording or timer running.
   Rectangle {
-    visible: root.timerRunning || root.updatesTotal > 0
+    id: activityBadge
+    visible: root.recording || root.timerRunning
     anchors.top: barButton.top
     anchors.right: barButton.right
     anchors.topMargin: 1
     anchors.rightMargin: 1
-    width: Style.space(7)
+    width: Style.space(8)
     height: width
     radius: width / 2
-    color: root.timerRunning ? themeTokens.accent : (root.bar ? root.bar.urgent : themeTokens.urgent)
+    color: root.recording ? "#ff3b30" : themeTokens.accent
     border.width: 1
     border.color: root.bar ? root.bar.background : themeTokens.bg
+
+    SequentialAnimation on opacity {
+      running: root.recording
+      loops: Animation.Infinite
+      NumberAnimation { from: 1; to: 0.45; duration: 650; easing.type: Easing.InOutQuad }
+      NumberAnimation { from: 0.45; to: 1; duration: 650; easing.type: Easing.InOutQuad }
+    }
   }
 
   // =========================================================================
@@ -4629,6 +4661,7 @@ Panel {
                 width: footerActionsRow.tileWidth
                 iconText: modelData.icon
                 title: modelData.label
+                active: modelData.key === "record" && root.recording
                 onClicked: {
                   root.close()
                   Quickshell.execDetached(modelData.cmd)
